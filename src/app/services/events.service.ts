@@ -122,13 +122,15 @@ export class EventsService {
             canteen: event.canteen,
           });
         } else {
-          groups.push({
-            date,
-            events: [{
-              foods: event.summary.split(event.canteen.canteen.separator).map(s => s.trim()),
-              canteen: event.canteen,
-            }],
-          });
+          if (event.summary) {
+            groups.push({
+              date,
+              events: [{
+                foods: event.summary.split(event.canteen.canteen.separator).map(s => s.trim()),
+                canteen: event.canteen,
+              }],
+            });
+          }
         }
       })
     }

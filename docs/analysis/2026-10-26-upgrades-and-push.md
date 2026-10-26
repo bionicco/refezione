@@ -181,8 +181,12 @@ Fonti verificate durante la discussione: [cron-job.org FAQ](https://cron-job.org
 
 ## Design proposti e stato successivo
 
-Sono stati preparati due design separati, da approvare prima dei piani esecutivi:
+I due design separati sono stati approvati dall'utente nella conversazione del 26 ottobre 2026:
 - [Aggiornamento conservativo](../superpowers/specs/2026-10-26-dependency-upgrade-design.md).
 - [Notifiche push](../superpowers/specs/2026-10-26-push-notifications-design.md).
 
-I documenti distinguono le scelte confermate dai dettagli del progettista. Firestore gratuito, recupero e foreground sono stati accettati; la precedente proposta di cancellazione immediata degli avvisi al primo avvio è superata dal consenso esplicito e dalla continuità locale. È confermato che “Non ora” conserva l'intera ripianificazione locale, non soltanto gli avvisi pendenti. Piano/configurazione Vercel, Firebase esistente o nuovo e credenziali sono gate esterni dell'esecuzione. Dopo l'approvazione dei design saranno prodotti due piani tramite writing-plans. Nessuna installazione o modifica applicativa è stata eseguita.
+I documenti distinguono le scelte confermate dai dettagli del progettista. Firestore gratuito, recupero e foreground sono stati accettati; la precedente proposta di cancellazione immediata degli avvisi al primo avvio è superata dal consenso esplicito e dalla continuità locale. È confermato che “Non ora” conserva l'intera ripianificazione locale, non soltanto gli avvisi pendenti. Piano/configurazione Vercel, Firebase esistente o nuovo e credenziali sono gate esterni dell'esecuzione. Nessuna installazione o modifica applicativa è stata eseguita.
+
+Piani esecutivi prodotti con writing-plans, da revisionare prima dell'implementazione:
+- [Aggiornamenti](../superpowers/plans/2026-10-26-dependency-upgrade.md): U1–U6, consegna autonoma con locali ancora funzionanti.
+- [Notifiche push](../superpowers/plans/2026-10-26-push-notifications.md): P1–P8, successivo alla base aggiornata; mantiene LOCAL per chi rimanda e distingue prove automatiche, dispositivi, servizi reali e attivazione.

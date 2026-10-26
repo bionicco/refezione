@@ -1,6 +1,6 @@
 # Design: notifiche push per scuola
 
-Data: 26 ottobre 2026. Stato: design proposto, in attesa di approvazione; non autorizza implementazione, creazione account o invii reali.
+Data: 26 ottobre 2026. Stato: design approvato dall'utente nella conversazione del 26 ottobre 2026. Approvazione alla scrittura del piano esecutivo; implementazione, creazione account e invii reali non iniziati.
 
 ## Obiettivo
 

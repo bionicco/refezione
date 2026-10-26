@@ -1,6 +1,6 @@
 # Design: aggiornamento conservativo di Refezione
 
-Data: 26 ottobre 2026. Stato: design proposto, in attesa di approvazione; non autorizza implementazione o rilascio.
+Data: 26 ottobre 2026. Stato: design approvato dall'utente nella conversazione del 26 ottobre 2026. Approvazione alla scrittura del piano esecutivo; implementazione e rilascio non iniziati.
 
 ## Obiettivo e motivazione
 

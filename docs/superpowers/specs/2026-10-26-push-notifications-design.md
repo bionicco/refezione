@@ -20,6 +20,7 @@ Prerequisito: consegna verificata del [design aggiornamenti](./2026-10-26-depend
 - Rivedere icona dedicata, formattazione e leggibilità delle notifiche.
 - Firestore accettato con verifica dei limiti gratuiti Firebase; recupero job entro 30 minuti e avviso in-app in foreground confermati.
 - Quando finiscono i dati futuri, inviare un solo avviso all'inizio del periodo di esaurimento; riprendere automaticamente quando vengono pubblicati nuovi menu.
+- Se l'utente rimanda o non autorizza le push, mantenere il sistema locale completo, inclusa la ripianificazione. Il passaggio alle push resta disponibile nelle impostazioni.
 
 ## Approcci considerati e architettura scelta
 
@@ -40,7 +41,7 @@ Lo scheduler resta separato dalla logica: cron-job.org esegue solo una chiamata 
 - In foreground avviso in-app apribile; in background notifica Android nativa. Non creare notifiche locali per visualizzare push: il vecchio sistema locale ha una funzione distinta durante la transizione.
 - Android in ambito; il browser continua a consultare menu e preferenze senza chiedere permessi FCM. iOS/Web push non inclusi.
 
-Decisione ancora aperta: in caso di “Non ora” o mancata autorizzazione, mantenere la ripianificazione locale completa oppure soltanto gli avvisi già programmati. La domanda è stata posta all'utente; non assumere la risposta nel piano.
+Decisione confermata: “Non ora”, chiusura della modale e mancata autorizzazione lasciano attivo il sistema locale completo. Non si tratta della sola conservazione degli avvisi pendenti: nuove impostazioni, scuole e menu continuano ad aggiornare la pianificazione locale secondo il comportamento esistente. Dalle impostazioni si può avviare successivamente il passaggio alle push. Restano valide le limitazioni dei permessi Android.
 
 ## Contratti di dati
 
@@ -49,6 +50,8 @@ Decisione ancora aperta: in caso di “Non ora” o mancata autorizzazione, mant
 Conservare `myCanteens`, `settings`, nomi e colori. `notificationsDay=0` significa menu di oggi; `=1` significa menu di domani ricevuto oggi. L'orario resta globale per tutte le scuole, come adesso. Il flag notifications per scuola si combina con l'interruttore globale.
 
 Aggiungere solo stato tecnico separato: modale presentata, consenso push, fase di migrazione, topic confermati per l'installazione/token corrente e stato di sincronizzazione. “Modale vista” e “push attive” sono distinti. Non inviare preferenze, nomi personalizzati o token al backend.
+
+Il sistema effettivo iniziale è LOCAL e resta tale fino al completamento verificato della transizione. Il solo consenso non equivale allo stato PUSH. In LOCAL lavora il servizio locale esistente, inclusa la sua notifica finale, senza iscrizioni push; in PUSH lavorano i topic e il servizio locale non pianifica più. Durante MIGRATING serializzare gli aggiornamenti e conservare le preferenze più recenti. Dopo una migrazione PUSH conclusa, un errore di rete/permesso non riattiva automaticamente il pianificatore locale: mantenere uno stato di errore/attesa esplicito per evitare duplicati. Non aggiungere un selettore di ritorno PUSH→LOCAL non richiesto.
 
 ### Topic
 
@@ -97,11 +100,11 @@ Per interruttori rapidi o cancellazione scuola, le notifiche già affidate a FCM
 
 L'aggiornamento del pacchetto non deve cancellare gli avvisi locali pendenti né attivare push. Conservare identificatori di allarmi, receiver, risorse, dati e permessi necessari alla consegna senza avvio dell'app. La compatibilità fra plugin locale 5.0.6 e la precisa release 8 scelta va verificata nel codice nativo e con un aggiornamento firmato in-place; includere il riavvio del telefono prima del primo avvio dell'app. Se serve un adattamento nativo di compatibilità, rientra nella migrazione. La sola presenza della dipendenza npm non dimostra continuità.
 
-Al primo avvio, prima di cancellazioni o iscrizioni, presentare una modale Ionic accessibile. Testo proposto: “Le notifiche possono ora arrivare direttamente dal servizio, usando i menu disponibili al momento dell'invio. Così saranno più aggiornate e non dovrai riaprire l'app per rinnovarle.” Azioni “Attiva le notifiche push” e “Non ora”; la chiusura non vale consenso. Registrare separatamente presentazione e autorizzazione. Dopo averla mostrata una volta, rendere l'attivazione raggiungibile dalle impostazioni senza riproporre la modale ad ogni avvio. Il comportamento locale dopo “Non ora” resta da chiarire con l'utente.
+Al primo avvio, prima di cancellazioni o iscrizioni, presentare una modale Ionic accessibile. Testo proposto: “Le notifiche possono ora arrivare direttamente dal servizio, usando i menu disponibili al momento dell'invio. Così saranno più aggiornate e non dovrai riaprire l'app per rinnovarle. Se scegli Non ora continuerai a usare le notifiche locali; potrai attivare le push dalle impostazioni.” Azioni “Attiva le notifiche push” e “Non ora”; la chiusura non vale consenso. Registrare separatamente presentazione e autorizzazione. Dopo averla mostrata una volta, rendere l'attivazione raggiungibile dalle impostazioni senza riproporre la modale ad ogni avvio.
 
 Distinguere consenso nell'app e permesso Android: POST_NOTIFICATIONS è comune a locali e push, non esiste un permesso Android separato per le sole push. Il dialogo di sistema compare solo se necessario; se il permesso è già concesso resta il consenso della modale. Un diniego o una revoca di sistema può impedire anche gli avvisi locali.
 
-Non cancellare il vecchio programma prima del consenso né durante un errore di attivazione. Il passaggio è concluso solo dopo permesso valido, token/iscrizioni riusciti, cancellazione confermata degli avvisi locali e stato salvato. Le operazioni non sono una transazione unica: usare un piccolo journal delle fasi/topic confermati per ripresa o rollback delle iscrizioni parziali; congelare la ripianificazione locale durante il passaggio. Ridurre e verificare la breve finestra di sovrapposizione; in regime stabile un solo sistema deve essere attivo. Se la transizione fallisce, preservare/ripristinare il programma locale e non dichiarare le push attive.
+Non cancellare il vecchio programma prima del consenso né durante un errore di attivazione. Il passaggio è concluso solo dopo permesso valido, token/iscrizioni riusciti, cancellazione confermata degli avvisi locali e stato salvato. Le operazioni non sono una transazione unica: usare un piccolo journal delle fasi/topic confermati per ripresa o rollback delle iscrizioni parziali; congelare la ripianificazione locale durante il passaggio. Ridurre e verificare la breve finestra di sovrapposizione; in regime stabile un solo sistema deve essere attivo. Se la transizione fallisce, rimuovere/ritentare la rimozione delle iscrizioni parziali prima di riattivare la ripianificazione locale, preservare/ripristinare il programma locale e non dichiarare le push attive. Uno stato di cleanup incerto resta visibile e non avvia due pianificatori concorrenti.
 
 Quando la migrazione alle push è conclusa, non generare nuove notifiche locali né usarle per visualizzare push. Non rimuovere il plugin locale 8, i receiver o il permesso SCHEDULE_EXACT_ALARM dal pacchetto finché la continuità del vecchio sistema resta un requisito. Per chi è già migrato non pianificare allarmi né chiedere nuovi permessi allarmi. Conservare POST_NOTIFICATIONS per Android 13+.
 
@@ -181,6 +184,8 @@ Preferire un progetto Spark dedicato senza billing per evitare concorrenza con q
 ## Accettazione e limiti dichiarati
 
 Contratti topic/data identici nei due repository; scuole multiple e nessun riepilogo. Preferenze e dati preservati nell'aggiornamento in-place. Avvisi locali consegnati anche aggiornando senza aprire l'app; nessuna cancellazione prima del consenso. Modale accessibile una sola volta, consenso distinto dal permesso Android, rinvio/diniego senza adesione implicita. Nessuna nuova schedule locale dopo la migrazione push conclusa. Iscrizioni corrette dopo cambio scuola/orario/giorno, disattivazione, rinnovo token, rete assente e permessi negati.
+
+Provare “Non ora”, chiusura e diniego seguiti da nuove scuole/menu/preferenze: la ripianificazione locale continua e nessun topic è attivo. Provare l'attivazione successiva dalle impostazioni, il fallimento a ogni fase e la chiusura/riapertura durante il passaggio. Dopo PUSH concluso, offline o revoca permesso non riavviano il vecchio pianificatore. Verificare rollback/cleanup delle iscrizioni parziali prima di tornare a LOCAL.
 
 Cron duplicato/concorrenza non ripete invii conclusi; un guasto Calendar non manda “menu assente” e non blocca altre scuole; UNKNOWN non viene reinviato. Provare payload Unicode/lunghi, ricorrenze/eccezioni/cancellazioni, cache, recupero entro e oltre 30 minuti, TTL, cambio ora, timeout, quota archivio e credenziali errate.
 

@@ -47,6 +47,8 @@ Nessuna rimozione preventiva dei plugin Keyboard, Haptics e Status Bar basata su
 
 Questo piano deve produrre un'app utilizzabile senza dipendere dal rilascio delle push. Di conseguenza `@capacitor/local-notifications` va portato alla major compatibile con Capacitor 8: non si può lasciare il plugin 5 dentro una base 8. La successiva migrazione push deve conservare il sistema locale per chi aggiorna senza aprire l'app, fino al consenso esplicito al passaggio.
 
+Il mantenimento non è limitato alla consegna intermedia o agli avvisi già programmati: nella fase push gli utenti che rimandano o non autorizzano continuano con l'intero pianificatore locale, aggiornato da menu/impostazioni/scuole. Non rimuoverne funzionalità dando per scontata un'adesione automatica al nuovo sistema.
+
 Continuità senza primo avvio come gate: confrontare receiver, PendingIntent, preferenze native e manifest del plugin locale 5.0.6 e della precisa release 8 scelta. Preservare componenti, chiavi di storage e risorse come `notification`/`bubble`; non cancellare avvisi o dati in hook di aggiornamento. Valutare l'eventuale bridge nativo per package-replaced/boot solo se necessario, senza assumere che il plugin ripristini gli allarmi durante l'aggiornamento.
 
 Nel servizio attuale sono visibili il risultato di `addDays` ignorato, il controllo permessi trattato come booleano e cancellazioni non attese. Verificare i comportamenti con test mirati; correggere quanto necessario a garantire “menu oggi” / “menu domani ricevuto oggi”, permessi e assenza di pianificazioni concorrenti nella consegna aggiornata. Queste correzioni sono incluse soltanto per mantenere funzionante la versione intermedia; non aggiungere altre funzioni alle notifiche locali.

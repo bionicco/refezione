@@ -119,8 +119,8 @@ Fonti: [plugin ufficiale](https://capacitorjs.com/docs/apis/push-notifications),
 - **Errori:** un calendario non disponibile non deve bloccare le altre scuole. Retry limitati solo alle combinazioni non concluse, finestra di recupero e TTL del messaggio coerenti; non consegnare domani un menu ormai scaduto.
 - **App:** riconciliare topic a inizio app, cambio impostazioni, aggiunta/rimozione scuola, riattivazione e rinnovo token; serializzare i cambi e riprovare errori. Se l'utente cambia preferenze offline le vecchie iscrizioni possono restare attive fino alla riconnessione: comunicarlo nell'interfaccia.
 - **Visualizzazione:** payload notification+data per la visualizzazione nativa in background; policy esplicita in foreground, click verso scuola/data, icona, canale/suono e permesso Android 13+. Non affidarsi solo a data messages e codice JavaScript con app chiusa. Verificare dimensione payload e troncamento dei menu lunghi.
-- **Passaggio:** i vecchi utenti continuano con le notifiche locali fino all'aggiornamento. Nella nuova app cancellare i vecchi avvisi pendenti e migrare una sola volta lo stato; conservare il plugin locale per il periodo necessario alla pulizia se non si sceglie una piccola alternativa nativa. Definire la sequenza in caso di permessi negati o iscrizione fallita, così da non dichiarare attive le push senza esserlo.
-- **Menu assente:** proposta da approvare: niente invio per giorno senza menu, errore tecnico tracciato separatamente. L'avviso locale “apri l'app per aggiornare” perde la ragione originaria e va rimosso o ripensato esplicitamente.
+- **Passaggio:** requisito aggiornato dall'utente: conservare gli avvisi locali anche dopo l'aggiornamento, senza aprire l'app. Al primo avvio una modale spiega il nuovo sistema e chiede consenso; nessuna cancellazione automatica prima del passaggio autorizzato. Verificare compatibilità nativa dei receiver/dati/allarmi fra plugin 5 e 8 e il caso di riavvio prima dell'apertura. La sola presenza della libreria non dimostra continuità. Mantenimento della ripianificazione locale dopo rinvio/diniego ancora da chiarire.
+- **Menu assente:** distinguere il giorno vuoto con menu successivi dall'esaurimento dei dati. Nel primo caso nessun avviso; nel secondo inviare una sola notifica per canale/periodo, poi riprendere automaticamente quando tornano menu futuri. Lo stato del warning resta oltre la pulizia dei log di 7 giorni. Errori o ricerche incomplete non sono prova di esaurimento.
 - **Precisione:** l'ora è l'obiettivo di spedizione; FCM topic è ottimizzato per diffusione, non puntualità. Offline, Doze e force-stop incidono sulla consegna.
 
 Fonti: [limiti cron Vercel](https://vercel.com/docs/cron-jobs/usage-and-pricing), [gestione cron e sicurezza](https://vercel.com/docs/cron-jobs/manage-cron-jobs), [cron UTC](https://vercel.com/docs/cron-jobs), [Calendar events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), [ricezione Android](https://firebase.google.com/docs/cloud-messaging/android/receive-messages).
@@ -160,6 +160,9 @@ Dipendenza consigliata: fissare prima la base nativa obiettivo; non implementare
 - Usare cron-job.org con un solo job ogni 10 minuti, mantenendo gli orari già disponibili nell'app e il backend su Vercel.
 - Percorso di aggiornamento conservativo: Angular 21, Ionic 8 aggiornato e Capacitor 8.
 - Android 7/API 24 come requisito minimo accettato.
+- Continuità locale senza primo avvio, modale di consenso al passaggio push e revisione di icona/formattazione notifiche.
+- Firestore entro i limiti gratuiti, recupero entro 30 minuti e avviso in-app in foreground accettati.
+- Avviso una tantum quando finiscono tutti i dati futuri, con ripresa automatica quando tornano disponibili.
 
 ## Scheduler gratuiti: confronto preliminare
 
@@ -181,4 +184,4 @@ Sono stati preparati due design separati, da approvare prima dei piani esecutivi
 - [Aggiornamento conservativo](../superpowers/specs/2026-10-26-dependency-upgrade-design.md).
 - [Notifiche push](../superpowers/specs/2026-10-26-push-notifications-design.md).
 
-I documenti distinguono le scelte confermate dalle proposte del progettista (Firestore Spark tecnico, silenzio senza menu, recupero di 30 minuti e avviso in-app in foreground). Piano/configurazione Vercel, Firebase esistente o nuovo e credenziali restano prerequisiti esterni da verificare nell'esecuzione. Dopo l'approvazione dei design saranno prodotti due piani tramite writing-plans. Nessuna installazione o modifica applicativa è stata eseguita.
+I documenti distinguono le scelte confermate dai dettagli del progettista. Firestore gratuito, recupero e foreground sono stati accettati; la precedente proposta di cancellazione immediata degli avvisi al primo avvio è superata dal consenso esplicito e dalla continuità locale. Rimane da chiarire se “Non ora” conservi l'intera ripianificazione locale o soltanto gli avvisi pendenti. Piano/configurazione Vercel, Firebase esistente o nuovo e credenziali sono gate esterni dell'esecuzione. Dopo l'approvazione dei design saranno prodotti due piani tramite writing-plans. Nessuna installazione o modifica applicativa è stata eseguita.

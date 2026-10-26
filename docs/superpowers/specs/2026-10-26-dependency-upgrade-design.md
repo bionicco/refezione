@@ -45,11 +45,13 @@ Nessuna rimozione preventiva dei plugin Keyboard, Haptics e Status Bar basata su
 
 ### Le notifiche locali devono funzionare alla fine di questo progetto
 
-Questo piano deve produrre un'app utilizzabile senza dipendere dal rilascio delle push. Di conseguenza `@capacitor/local-notifications` va portato alla major compatibile con Capacitor 8: non si può lasciare il plugin 5 dentro una base 8. Il costo è giustificato anche dal suo successivo uso per cancellare i vecchi avvisi durante la migrazione push.
+Questo piano deve produrre un'app utilizzabile senza dipendere dal rilascio delle push. Di conseguenza `@capacitor/local-notifications` va portato alla major compatibile con Capacitor 8: non si può lasciare il plugin 5 dentro una base 8. La successiva migrazione push deve conservare il sistema locale per chi aggiorna senza aprire l'app, fino al consenso esplicito al passaggio.
+
+Continuità senza primo avvio come gate: confrontare receiver, PendingIntent, preferenze native e manifest del plugin locale 5.0.6 e della precisa release 8 scelta. Preservare componenti, chiavi di storage e risorse come `notification`/`bubble`; non cancellare avvisi o dati in hook di aggiornamento. Valutare l'eventuale bridge nativo per package-replaced/boot solo se necessario, senza assumere che il plugin ripristini gli allarmi durante l'aggiornamento.
 
 Nel servizio attuale sono visibili il risultato di `addDays` ignorato, il controllo permessi trattato come booleano e cancellazioni non attese. Verificare i comportamenti con test mirati; correggere quanto necessario a garantire “menu oggi” / “menu domani ricevuto oggi”, permessi e assenza di pianificazioni concorrenti nella consegna aggiornata. Queste correzioni sono incluse soltanto per mantenere funzionante la versione intermedia; non aggiungere altre funzioni alle notifiche locali.
 
-Verificare e documentare il comportamento Android degli allarmi esatti secondo le API usate dal plugin. La fase push eliminerà la dipendenza funzionale dagli allarmi, ma la consegna intermedia non deve dichiararli funzionanti senza prova.
+Verificare e documentare il comportamento Android degli allarmi esatti secondo le API usate dal plugin. La fase push eliminerà la dipendenza funzionale dagli allarmi solo per gli utenti che hanno concluso il passaggio: conservare permessi/receiver per gli altri. Un permesso revocato dal sistema può impedire la continuità e va distinto da una regressione della migrazione.
 
 ### Backend
 
@@ -76,6 +78,7 @@ I blocchi possono avere commit separati nei due repository; registrare entrambi 
 - API verificata tramite fixture e ambiente di test: scuole, menu, annullamenti, ricorrenze, cache ed errore sorgente; vecchio client ancora compatibile.
 - Build Android release e debug, manifest risultante e dipendenze native controllati; audit npm finale con classificazione degli eventuali residui.
 - Aggiornamento in-place dalla release attuale: dati e preferenze intatti, nessuna disinstallazione per far passare la prova.
+- Aggiornamento in-place con avvisi già programmati: non aprire l'app dopo l'installazione, attendere la consegna e ripetere con riavvio del telefono prima del primo avvio. Questa prova richiede APK firmati compatibili; se non eseguibile resta un gate aperto, non si presume superata dalla sola build.
 - Verifica Android 7/API 24 e Android recente con permessi runtime; consultazione menu, offline/cache, scuola aggiunta/rimossa, colori/nomi, link Browser, tastiera, back, safe area e notifiche locali oggi/domani.
 - Evidenze separate per comandi automatici, emulatore, dispositivo fisico, API reali e accettazione. Un gate non provato resta aperto.
 - Revisione finale dell'intera modifica con `final_reviewer`; nessuna pubblicazione automatica.

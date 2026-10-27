@@ -1,0 +1,164 @@
+import { Subject, of, from } from 'rxjs';
+import { NotificationsService } from './notifications.service';
+import { Settings } from '../models/settings';
+import { CalendarEventGroup } from '../models/event';
+
+describe('NotificationsService', () => {
+  const settings: Settings = { notifications: true, notificationsDay: 1, notificationsTimeHour: 12, notificationsTimeMinute: 10 };
+  const menuDate = new Date(2026, 9, 27);
+  const events: CalendarEventGroup[] = [{ date: menuDate, events: [{ foods: ['Pasta'], canteen: { name: 'Scuola', notifications: true } as any }] }];
+  let service: NotificationsService;
+  let order: string[];
+  let schedule: jasmine.Spy;
+  let checkPermissions: jasmine.Spy;
+  let requestPermissions: jasmine.Spy;
+  let plugin: any;
+
+  beforeEach(() => {
+    order = [];
+    schedule = jasmine.createSpy('schedule').and.callFake(async () => { order.push('schedule'); return { notifications: [] }; });
+    checkPermissions = jasmine.createSpy('checkPermissions').and.resolveTo({ display: 'granted' });
+    requestPermissions = jasmine.createSpy('requestPermissions').and.resolveTo({ display: 'granted' });
+    plugin = {
+      schedule,
+      getPending: jasmine.createSpy('getPending').and.callFake(async () => { order.push('getPending'); return { notifications: [{ id: 9, title: 'Old', body: 'Old' }] }; }),
+      cancel: jasmine.createSpy('cancel').and.callFake(async () => { order.push('cancel:done'); }),
+      checkPermissions,
+      requestPermissions,
+    };
+    service = new NotificationsService(
+      { updatedSettings: new Subject<Settings>(), getSettings: async () => settings, getMyCanteens: async () => [] } as any,
+      { events: new Subject<CalendarEventGroup[]>(), getEvents: () => of(events) } as any
+    );
+    (service as any).localNotifications = plugin;
+    (service as any).now = () => new Date(2026, 9, 26, 9);
+  });
+
+  it('awaits cancellation before scheduling', async () => {
+    let release!: () => void;
+    const cancelling = new Promise<void>(resolve => { release = resolve; });
+    plugin.cancel.and.callFake(async () => { await cancelling; order.push('cancel:done'); });
+    const work = service.setNotifications({ ...settings, notificationsDay: 0 }, events);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(order).toEqual(['getPending']);
+    expect(schedule).not.toHaveBeenCalled();
+    release();
+    await work;
+    expect(order).toEqual(['getPending', 'cancel:done', 'schedule']);
+  });
+
+  it('does not schedule when display permission is denied', async () => {
+    checkPermissions.and.resolveTo({ display: 'denied' });
+    requestPermissions.and.resolveTo({ display: 'denied' });
+    await service.setNotifications(settings, events);
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it('does not schedule when global notifications are off', async () => {
+    await service.setNotifications({ ...settings, notifications: false }, events);
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it('schedules the menu at local time without mutating the menu date', async () => {
+    await service.setNotifications({ ...settings, notificationsDay: 0 }, events);
+    const plan = schedule.calls.mostRecent().args[0].notifications;
+    expect(plan[0].schedule?.at).toEqual(new Date(2026, 9, 27, 12, 10, 0, 0));
+    expect(menuDate.getDate()).toBe(27);
+  });
+
+  it('does not let an older slow event fetch cancel a newer setting', async () => {
+    let release!: (value: CalendarEventGroup[]) => void;
+    const slowEvents = new Promise<CalendarEventGroup[]>(resolve => { release = resolve; });
+    service = new NotificationsService(
+      { updatedSettings: new Subject<Settings>(), getSettings: async () => settings, getMyCanteens: async () => [] } as any,
+      { events: new Subject<CalendarEventGroup[]>(), getEvents: () => from(slowEvents) } as any
+    );
+    (service as any).localNotifications = plugin;
+    (service as any).now = () => new Date(2026, 9, 26, 9);
+    const old = service.setNotifications(settings);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const newer = service.setNotifications({ ...settings, notifications: false }, events);
+    await newer;
+    const before = order.slice();
+    release(events);
+    await old;
+    expect(order).toEqual(before);
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it('waits for an in-flight schedule then replaces it with the latest request', async () => {
+    let release!: () => void;
+    const firstSchedule = new Promise<void>(resolve => { release = resolve; });
+    schedule.and.callFake(async () => {
+      order.push('schedule');
+      if (schedule.calls.count() === 1) await firstSchedule;
+      return { notifications: [] };
+    });
+    const old = service.setNotifications({ ...settings, notificationsDay: 0 }, events);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const newer = service.setNotifications({ ...settings, notificationsDay: 0, notificationsTimeMinute: 11 }, events);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(order).toEqual(['getPending', 'cancel:done', 'schedule']);
+    release();
+    await Promise.all([old, newer]);
+    expect(order).toEqual(['getPending', 'cancel:done', 'schedule', 'getPending', 'cancel:done', 'schedule']);
+    expect(schedule.calls.mostRecent().args[0].notifications[0].schedule.at).toEqual(new Date(2026, 9, 27, 12, 11));
+  });
+
+  it('cancelPending awaits cancellation and invalidates an older event fetch', async () => {
+    let releaseEvents!: (value: CalendarEventGroup[]) => void;
+    let releaseCancel!: () => void;
+    const slowEvents = new Promise<CalendarEventGroup[]>(resolve => { releaseEvents = resolve; });
+    const slowCancel = new Promise<void>(resolve => { releaseCancel = resolve; });
+    plugin.cancel.and.callFake(async () => { await slowCancel; order.push('cancel:done'); });
+    service = new NotificationsService(
+      { updatedSettings: new Subject<Settings>(), getMyCanteens: async () => [] } as any,
+      { events: new Subject<CalendarEventGroup[]>(), getEvents: () => from(slowEvents) } as any
+    );
+    (service as any).localNotifications = plugin;
+    (service as any).now = () => new Date(2026, 9, 26, 9);
+    const old = service.setNotifications(settings);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const cancel = service.cancelPending();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(order).toEqual(['getPending']);
+    releaseEvents(events);
+    releaseCancel();
+    await Promise.all([old, cancel]);
+    expect(order).toEqual(['getPending', 'cancel:done']);
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it('captures supplied events before waiting for settings', async () => {
+    let release!: (value: Settings) => void;
+    const slowSettings = new Promise<Settings>(resolve => { release = resolve; });
+    service = new NotificationsService(
+      { updatedSettings: new Subject<Settings>(), getSettings: () => slowSettings } as any,
+      { events: new Subject<CalendarEventGroup[]>() } as any
+    );
+    (service as any).localNotifications = plugin;
+    (service as any).now = () => new Date(2026, 9, 26, 9);
+    const supplied: CalendarEventGroup[] = [{ date: new Date(2026, 9, 27), events: [{ foods: ['Pasta'], canteen: { name: 'Scuola', notifications: true } as any }] }];
+    const work = service.setNotifications(undefined, supplied);
+    supplied[0].date.setDate(28);
+    supplied[0].events[0].foods[0] = 'Risotto';
+    supplied[0].events[0].canteen.name = 'Changed';
+    supplied[0].events[0].canteen.notifications = false;
+    release({ ...settings, notificationsDay: 0 });
+    await work;
+    const plan = schedule.calls.mostRecent().args[0].notifications;
+    expect(plan[0].schedule?.at).toEqual(new Date(2026, 9, 27, 12, 10));
+    expect(plan[0].largeBody).toContain('**Scuola**\nPasta');
+  });
+
+  it('clears pending alarms immediately when switched off even if event fetch would stall', async () => {
+    service = new NotificationsService(
+      { updatedSettings: new Subject<Settings>(), getMyCanteens: async () => [] } as any,
+      { events: new Subject<CalendarEventGroup[]>(), getEvents: () => { throw new Error('fetch should not run'); } } as any
+    );
+    (service as any).localNotifications = plugin;
+    (service as any).now = () => new Date(2026, 9, 26, 9);
+    await service.setNotifications({ ...settings, notifications: false });
+    expect(order).toEqual(['getPending', 'cancel:done']);
+  });
+});

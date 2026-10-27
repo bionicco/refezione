@@ -1,0 +1,36 @@
+import { buildLocalNotificationPlan } from './local-notification-plan';
+import { CalendarEventGroup } from '../models/event';
+import { Settings } from '../models/settings';
+
+describe('buildLocalNotificationPlan', () => {
+  const settings: Settings = { notifications: true, notificationsDay: 1, notificationsTimeHour: 12, notificationsTimeMinute: 10 };
+  const date = new Date(2026, 9, 27);
+  const events: CalendarEventGroup[] = [{ date, events: [{ foods: ['Pasta'], canteen: { name: 'Scuola', notifications: true } as any }] }];
+
+  it('uses the selected offset and local time without mutating the menu date', () => {
+    const plan = buildLocalNotificationPlan(settings, events, new Date(2026, 9, 25));
+    expect(plan[0].schedule?.at).toEqual(new Date(2026, 9, 26, 12, 10, 0, 0));
+    expect(date.getDate()).toBe(27);
+    expect(plan[1].schedule?.at).toEqual(new Date(2026, 9, 27, 12, 10, 0, 0));
+  });
+
+  it('schedules offset zero on menu day with zero seconds and milliseconds', () => {
+    const plan = buildLocalNotificationPlan({ ...settings, notificationsDay: 0 }, events, new Date(2026, 9, 25));
+    expect(plan[0].schedule?.at).toEqual(new Date(2026, 9, 27, 12, 10, 0, 0));
+    expect(plan[1].schedule?.at).toEqual(new Date(2026, 9, 28, 12, 10, 0, 0));
+  });
+
+  it('keeps a future final warning after the last menu alert has passed', () => {
+    const plan = buildLocalNotificationPlan(settings, events, new Date(2026, 9, 26, 14));
+    expect(plan.length).toBe(1);
+    expect(plan[0].title).toBe('Nessun menu disponibile');
+    expect(plan[0].schedule?.at).toEqual(new Date(2026, 9, 27, 12, 10));
+  });
+
+  it('omits past alerts and disabled schools', () => {
+    expect(buildLocalNotificationPlan(settings, events, new Date(2026, 9, 28))).toEqual([]);
+    const disabled: CalendarEventGroup[] = [{ date, events: [{ foods: ['Pasta'], canteen: { name: 'Scuola', notifications: false } as any }] }];
+    expect(buildLocalNotificationPlan(settings, disabled, new Date(2026, 9, 25))).toEqual([]);
+    expect(buildLocalNotificationPlan(settings, [], new Date(2026, 9, 25))).toEqual([]);
+  });
+});

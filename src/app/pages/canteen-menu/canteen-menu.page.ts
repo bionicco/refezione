@@ -20,6 +20,7 @@ import { Browser } from '@capacitor/browser';
   selector: 'app-canteen-menu',
   templateUrl: './canteen-menu.page.html',
   styleUrls: ['./canteen-menu.page.scss'],
+  standalone: false
 })
 export class CanteenMenuPage implements OnInit {
 

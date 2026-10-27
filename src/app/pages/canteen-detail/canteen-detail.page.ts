@@ -8,6 +8,7 @@ import { Browser } from '@capacitor/browser';
   selector: 'app-canteen-detail',
   templateUrl: './canteen-detail.page.html',
   styleUrls: ['./canteen-detail.page.scss'],
+  standalone: false
 })
 export class CanteenDetailPage implements OnInit {
 

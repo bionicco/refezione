@@ -6,7 +6,8 @@ import { isToday, isTomorrow, isYesterday } from 'date-fns';
 import { it } from 'date-fns/locale';
 
 @Pipe({
-  name: 'myDate'
+  name: 'myDate',
+  standalone: false
 })
 export class MyDatePipe implements PipeTransform {
 

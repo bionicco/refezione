@@ -7,6 +7,7 @@ import { SettingsService } from 'src/app/services/settings.service';
   selector: 'app-add-canteen',
   templateUrl: './add-canteen.page.html',
   styleUrls: ['./add-canteen.page.scss'],
+  standalone: false
 })
 export class AddCanteenPage implements OnInit {
 

@@ -4,7 +4,8 @@ import { NotificationsService } from '../services/notifications.service';
 @Component({
   selector: 'app-tabs',
   templateUrl: 'tabs.page.html',
-  styleUrls: ['tabs.page.scss']
+  styleUrls: ['tabs.page.scss'],
+  standalone: false
 })
 export class TabsPage {
 

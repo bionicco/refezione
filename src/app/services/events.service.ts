@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Observable, Subject, catchError, forkJoin, from, map } from 'rxjs';
 import { CalendarEventGroup, CalendarEventRaw } from '../models/event';
 import { LocalCanteen, RemoteCanteen } from '../models/canteen';
-import { add, format } from 'date-fns';
+import { add } from 'date-fns';
 import { SettingsService } from './settings.service';
 import { RRule } from 'rrule';
 
@@ -89,32 +89,34 @@ export class EventsService {
 
   normalizeEvents(events: CalendarEventRaw[], canteens: LocalCanteen[]): CalendarEventGroup[] {
     const groups: CalendarEventGroup[] = [];
+    const occurrenceKey = (event: CalendarEventRaw, date: string) =>
+      `${event.canteen.canteen.id}|${event.recurringEventId || event.id}|${date}`;
+    const exceptions = new Set(events.filter(event => event.recurringEventId && event.originalStartTime?.date)
+      .map(event => occurrenceKey(event, event.originalStartTime!.date)));
+    const localDate = (day: string) => {
+      const [year, month, date] = day.split('-').map(Number);
+      return new Date(year, month - 1, date);
+    };
     events.forEach((event) => {
-      // check if a date is cancelled
-      if (event.status === 'cancelled' || !event.start?.date) {
+      if (event.status === 'cancelled' || !event.start?.date || !event.summary) {
         return;
       }
-      const startDate = new Date(event.start?.date);
-      let dates = [startDate];
+      let days = [event.start.date];
       if (event.recurrence?.length) {
         let recurrence = event.recurrence[0];
         if (!recurrence.includes('COUNT') && !recurrence.includes('UNTIL')) {
           recurrence += ';COUNT=' + MAX_RECURRENCE;
-
         }
-        const stringRule = `DTSTART:${format(startDate, 'yyyyMMdd')}T190000;\n${recurrence}`
+        const stringRule = `DTSTART:${event.start.date.replace(/-/g, '')}T000000Z\n${recurrence}`;
         const rule = RRule.fromString(stringRule);
-        dates = rule.all().map((d) => new Date(d));
+        days = rule.all().map(d =>
+          `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`);
       }
-      dates.forEach((date) => {
-        // check if a date is cancelled
-        const cancelled = events.find((checkedEvent) => {
-          return checkedEvent.status === 'cancelled' && checkedEvent?.originalStartTime?.date && new Date(checkedEvent.originalStartTime.date).toDateString() === date.toDateString()
-        });
-        if (cancelled) {
+      days.forEach((day) => {
+        if (event.id && !event.recurringEventId && exceptions.has(occurrenceKey(event, day))) {
           return;
         }
-
+        const date = localDate(day);
         const group = groups.find((g) => g.date.getTime() === date.getTime());
         if (group) {
           group.events.push({
@@ -122,15 +124,13 @@ export class EventsService {
             canteen: event.canteen,
           });
         } else {
-          if (event.summary) {
-            groups.push({
-              date,
-              events: [{
-                foods: event.summary.split(event.canteen.canteen.separator).map(s => s.trim()),
-                canteen: event.canteen,
-              }],
-            });
-          }
+          groups.push({
+            date,
+            events: [{
+              foods: event.summary.split(event.canteen.canteen.separator).map(s => s.trim()),
+              canteen: event.canteen,
+            }],
+          });
         }
       })
     }

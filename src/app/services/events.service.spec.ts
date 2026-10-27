@@ -30,3 +30,63 @@ describe('EventsService cache', () => {
     expect((store.get('cached-7') as CalendarEventRaw[])[0].summary).toBe('Pasta; Frutta');
   });
 });
+
+describe('EventsService recurring all-day menus', () => {
+  const school = (id: number): LocalCanteen => ({
+    name: `School ${id}`, notifications: true,
+    canteen: { id, name: 'Menu', calendarId: `calendar-${id}`, description: '', city: 'Roma', province: 'RM', separator: ';', reference: { name: 'Comune' } },
+  });
+  const a = school(1);
+  const b = school(2);
+  let service: EventsService;
+  beforeEach(() => {
+    service = new EventsService({ get: () => of([]) } as any, {
+      updatedCanteens: { subscribe: () => undefined }, getMyCanteens: async () => [], updateLocalCanteensValues: () => undefined,
+    } as any);
+  });
+  const event = (id: string, day: string, summary: string, canteen = a, recurrence: string[] = []): CalendarEventRaw => ({
+    id, summary, canteen, organizer: { displayName: 'Comune' }, start: { date: day },
+    end: { date: day }, recurrence, status: 'confirmed',
+  });
+  const menus = (items: CalendarEventRaw[]) => service.normalizeEvents(items, [a, b]).map(group => ({
+    day: `${group.date.getFullYear()}-${String(group.date.getMonth() + 1).padStart(2, '0')}-${String(group.date.getDate()).padStart(2, '0')}`,
+    foods: group.events.map(item => item.foods[0]).sort(),
+  }));
+
+  it('replaces the real-shape 27 October occurrence across DST and keeps independent same-day menus', () => {
+    const master = event('series-a', '2026-09-22', 'Old menu', a, ['RRULE:FREQ=WEEKLY;UNTIL=20261101T225959Z;INTERVAL=5']);
+    const changed = { ...event('series-a_20261027', '2026-10-27', 'New menu'), recurringEventId: 'series-a', originalStartTime: { date: '2026-10-27' } };
+    const other = event('ordinary', '2026-10-27', 'Other menu', b);
+    const input = [changed, other, master];
+    const before = JSON.stringify(input);
+    expect(menus(input)).toEqual([
+      { day: '2026-09-22', foods: ['Old menu'] },
+      { day: '2026-10-27', foods: ['New menu', 'Other menu'] },
+    ]);
+    expect(menus([...input].reverse())).toEqual(menus(input));
+    expect(JSON.stringify(input)).toBe(before);
+  });
+
+  it('moves one occurrence and preserves the neighboring repetition and destination event', () => {
+    const master = event('series-a', '2026-10-26', 'Old menu', a, ['RRULE:FREQ=DAILY;COUNT=3']);
+    const moved = { ...event('moved', '2026-10-29', 'Moved menu'), recurringEventId: 'series-a', originalStartTime: { date: '2026-10-27' } };
+    expect(menus([master, moved, event('ordinary', '2026-10-29', 'Independent menu')])).toEqual([
+      { day: '2026-10-26', foods: ['Old menu'] },
+      { day: '2026-10-28', foods: ['Old menu'] },
+      { day: '2026-10-29', foods: ['Independent menu', 'Moved menu'] },
+    ]);
+  });
+
+  it('cancels only the matching series in the matching school', () => {
+    const aMaster = event('series-a', '2026-10-26', 'A menu', a, ['RRULE:FREQ=DAILY;COUNT=2']);
+    const bMaster = event('series-a', '2026-10-26', 'B menu', b, ['RRULE:FREQ=DAILY;COUNT=2']);
+    const otherSeries = event('series-c', '2026-10-27', 'C menu', a);
+    const ordinary = event('ordinary', '2026-10-27', 'One-off menu', a);
+    const cancelled = { ...event('cancelled-instance', '2026-10-27', '', a), start: undefined, status: 'cancelled', recurringEventId: 'series-a', originalStartTime: { date: '2026-10-27' } };
+    const cancelledMaster = { ...event('cancelled-master', '2026-10-27', 'Hidden menu', a), status: 'cancelled' };
+    expect(menus([cancelled, aMaster, bMaster, otherSeries, ordinary, cancelledMaster])).toEqual([
+      { day: '2026-10-26', foods: ['A menu', 'B menu'] },
+      { day: '2026-10-27', foods: ['B menu', 'C menu', 'One-off menu'] },
+    ]);
+  });
+});

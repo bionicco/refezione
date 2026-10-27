@@ -1,4 +1,4 @@
-import { Subject, of, from } from 'rxjs';
+import { Subject, of, from, EMPTY } from 'rxjs';
 import { NotificationsService } from './notifications.service';
 import { Settings } from '../models/settings';
 import { CalendarEventGroup } from '../models/event';
@@ -56,6 +56,19 @@ describe('NotificationsService', () => {
 
   it('does not schedule when global notifications are off', async () => {
     await service.setNotifications({ ...settings, notifications: false }, events);
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it('clears pending alarms when enabled settings have no selected schools', async () => {
+    service = new NotificationsService(
+      { updatedSettings: new Subject<Settings>(), getSettings: async () => settings, getMyCanteens: async () => [] } as any,
+      { events: new Subject<CalendarEventGroup[]>(), getEvents: () => EMPTY } as any
+    );
+    (service as any).localNotifications = plugin;
+    (service as any).now = () => new Date(2026, 9, 26, 9);
+
+    await expectAsync(service.setNotifications(settings)).toBeResolved();
+    expect(order).toEqual(['getPending', 'cancel:done']);
     expect(schedule).not.toHaveBeenCalled();
   });
 

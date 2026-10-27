@@ -26,7 +26,7 @@ export class NotificationsService {
     if (revision !== this.revision) return;
     const fetchedEvents = !snapshotSettings.notifications || suppliedEvents
       ? undefined
-      : await lastValueFrom(this.eventService.getEvents(await this.settingsService.getMyCanteens()));
+      : await lastValueFrom(this.eventService.getEvents(await this.settingsService.getMyCanteens()), { defaultValue: [] });
     if (revision !== this.revision) return;
     const snapshotEvents = suppliedEvents || this.snapshotEvents(fetchedEvents || []);
 

@@ -1,6 +1,8 @@
 import { LocalCanteen } from "./canteen";
 
 export interface CalendarEventRaw {
+    id?: string,
+    recurringEventId?: string,
     summary: string,
     organizer: {
         displayName: string,

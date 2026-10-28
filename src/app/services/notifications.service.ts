@@ -54,7 +54,7 @@ export class NotificationsService {
 
   private async cancelPendingNow(): Promise<void> {
     const pending = await this.localNotifications.getPending();
-    await this.localNotifications.cancel(pending);
+    if (pending.notifications.length) await this.localNotifications.cancel(pending);
   }
 
   private snapshotEvents(events: CalendarEventGroup[]): CalendarEventGroup[] {

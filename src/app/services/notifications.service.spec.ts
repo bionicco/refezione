@@ -54,6 +54,17 @@ describe('NotificationsService', () => {
     expect(schedule).not.toHaveBeenCalled();
   });
 
+  it('skips empty native cancellations and still schedules new alarms', async () => {
+    plugin.getPending.and.resolveTo({ notifications: [] });
+    plugin.cancel.and.rejectWith(new Error('Must provide a notifications array as the notifications option.'));
+
+    await expectAsync(service.cancelPending()).toBeResolved();
+    await expectAsync(service.setNotifications({ ...settings, notificationsDay: 0 }, events)).toBeResolved();
+
+    expect(plugin.cancel).not.toHaveBeenCalled();
+    expect(schedule).toHaveBeenCalledTimes(1);
+  });
+
   it('does not schedule when global notifications are off', async () => {
     await service.setNotifications({ ...settings, notifications: false }, events);
     expect(schedule).not.toHaveBeenCalled();

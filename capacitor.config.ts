@@ -20,8 +20,7 @@ const config: CapacitorConfig = {
       "splashImmersive": true,
       "backgroundColor": "#eae0d5"
     }
-  },
-  bundledWebRuntime: false
+  }
 };
 
 export default config;

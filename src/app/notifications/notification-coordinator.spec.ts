@@ -276,6 +276,17 @@ describe('NotificationCoordinator', () => {
     expect(refreshed.canteens.map(c => c.canteen.id)).toEqual([2]);
   });
 
+  it('preserves a preference update made immediately after start is called', async () => {
+    const h = harness();
+    h.prefs = preferences([1]);
+    const coordinator = new NotificationCoordinator(h.ports);
+    const starting = coordinator.start();
+    const updating = coordinator.reconcile(preferences([2]));
+    await Promise.all([starting, updating]);
+    const refreshed = h.localRefresh.calls.mostRecent().args[0] as NotificationPreferences;
+    expect(refreshed.canteens.map(c => c.canteen.id)).toEqual([2]);
+  });
+
   it('never resumes local scheduling when PUSH is offline', async () => {
     const h = harness({ version: 1, mode: 'PUSH', promptSeen: true, consent: true, tokenKey: 'installation-1', confirmedTopics: [topic1], cleanupTopics: [] });
     h.fail.add('getToken');

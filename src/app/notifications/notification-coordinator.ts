@@ -40,8 +40,8 @@ export class NotificationCoordinator {
   get error(): unknown { return this.lastError; }
 
   start(): Promise<void> {
+    const revision = this.preferenceRevision;
     return this.enqueue(async () => {
-      const revision = this.preferenceRevision;
       this.current = (await this.ports.state.load()) || this.snapshot(INITIAL_NOTIFICATION_STATE);
       const storedPreferences = await this.ports.readPreferences();
       if (revision === this.preferenceRevision) this.latestPreferences = this.snapshot(storedPreferences);

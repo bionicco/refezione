@@ -1,0 +1,13 @@
+{
+  "topics": [
+    { "channel": { "environment": "prod", "schoolId": 1, "hhmm": "1230", "referenceOffset": 1 }, "topic": "menu_v1_prod_s1_h1230_d1" },
+    { "channel": { "environment": "test", "schoolId": 27, "hhmm": "0010", "referenceOffset": 0 }, "topic": "menu_v1_test_s27_h0010_d0" }
+  ],
+  "invalidChannels": [
+    { "environment": "prod", "schoolId": 1.5, "hhmm": "1230", "referenceOffset": 0 },
+    { "environment": "prod", "schoolId": 1, "hhmm": "2460", "referenceOffset": 0 },
+    { "environment": "prod", "schoolId": 1, "hhmm": "1215", "referenceOffset": 0 },
+    { "environment": "prod", "schoolId": 1, "hhmm": "1230", "referenceOffset": 2 },
+    { "environment": "other", "schoolId": 1, "hhmm": "1230", "referenceOffset": 0 }
+  ]
+}

@@ -29,6 +29,7 @@ export interface NotificationPorts {
 export class NotificationCoordinator {
   private current: NotificationState = this.snapshot(INITIAL_NOTIFICATION_STATE);
   private latestPreferences?: NotificationPreferences;
+  private preferenceRevision = 0;
   private pending: Promise<unknown> = Promise.resolve();
   private started = false;
   private lastError?: unknown;
@@ -41,34 +42,18 @@ export class NotificationCoordinator {
   start(): Promise<void> {
     return this.enqueue(async () => {
       this.current = (await this.ports.state.load()) || this.snapshot(INITIAL_NOTIFICATION_STATE);
-      this.latestPreferences = this.snapshot(await this.ports.readPreferences());
+      const revision = this.preferenceRevision;
+      const storedPreferences = await this.ports.readPreferences();
+      if (revision === this.preferenceRevision) this.latestPreferences = this.snapshot(storedPreferences);
       this.started = true;
       if (this.current.mode === 'LOCAL') {
         this.ports.local.resume();
       } else if (this.current.mode === 'MIGRATING') {
         this.ports.local.pause();
-        if (this.current.phase === 'CANCELLING_LOCAL' && this.current.consent) {
-          const desired = this.desiredTopics(this.latestPreferences);
-          if (this.sameTopics(desired, this.current.confirmedTopics) &&
-              await this.ports.push.permissions() === 'granted' &&
-              await this.ports.push.getTokenKey() === this.current.tokenKey) {
-            try {
-              await this.finishCutover(this.latestPreferences);
-            } catch (error) {
-              if (this.state.mode === 'MIGRATING' && this.state.phase !== 'ROLLBACK') {
-                await this.rollback(this.latestPreferences, true);
-              }
-              throw error;
-            }
-          } else {
-            await this.rollback(this.latestPreferences, true);
-          }
-        } else {
-          await this.rollback(this.latestPreferences, !!this.current.restoreLocal);
-        }
+        await this.recoverMigration(this.preferences());
       } else {
         this.ports.local.pause();
-        await this.reconcilePush(this.latestPreferences);
+        await this.reconcilePush(this.preferences());
       }
     });
   }
@@ -109,10 +94,12 @@ export class NotificationCoordinator {
 
   reconcile(preferences: NotificationPreferences): Promise<void> {
     this.latestPreferences = this.snapshot(preferences);
+    ++this.preferenceRevision;
     return this.enqueue(async () => {
       this.requireStarted();
       if (this.current.mode === 'LOCAL') await this.ports.local.refresh(this.preferences());
       if (this.current.mode === 'PUSH') await this.reconcilePush(this.preferences());
+      if (this.current.mode === 'MIGRATING') await this.recoverMigration(this.preferences());
     });
   }
 
@@ -120,6 +107,7 @@ export class NotificationCoordinator {
     return this.enqueue(async () => {
       this.requireStarted();
       if (this.current.mode === 'PUSH') await this.reconcilePush(this.preferences());
+      if (this.current.mode === 'MIGRATING') await this.recoverMigration(this.preferences());
     });
   }
 
@@ -187,6 +175,28 @@ export class NotificationCoordinator {
       await this.rollback(preferences, true, restore);
       throw error;
     }
+  }
+
+  private async recoverMigration(preferences: NotificationPreferences): Promise<void> {
+    if (this.current.phase !== 'CANCELLING_LOCAL' || !this.current.consent) {
+      await this.rollback(preferences, !!this.current.restoreLocal);
+      return;
+    }
+    try {
+      const desired = this.desiredTopics(preferences);
+      if (this.sameTopics(desired, this.current.confirmedTopics) &&
+          await this.ports.push.permissions() === 'granted' &&
+          await this.ports.push.getTokenKey() === this.current.tokenKey) {
+        await this.finishCutover(preferences);
+        return;
+      }
+    } catch (error) {
+      if (this.current.mode === 'MIGRATING' && this.current.phase === 'CANCELLING_LOCAL') {
+        await this.rollback(this.preferences(), true);
+      }
+      throw error;
+    }
+    await this.rollback(this.preferences(), true);
   }
 
   private async rollback(preferences: NotificationPreferences, restoreNeeded: boolean, preparedRestore?: () => Promise<void>): Promise<void> {

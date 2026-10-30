@@ -39,7 +39,7 @@ function harness(initial: NotificationState | null = null) {
       resume: () => { calls.push('resumeLocal'); }
     },
     push: {
-      permissions: async () => fail.has('permission') ? 'prompt' : 'granted',
+      permissions: async () => { if (fail.has('permissionsThrow')) throw new Error('permissions unavailable'); return fail.has('permission') ? 'prompt' : 'granted'; },
       requestPermissions: async () => { calls.push('requestPermission'); return fail.has('permission') ? 'denied' : 'granted'; },
       getTokenKey: async () => { calls.push('getToken'); if (fail.has('getToken')) throw new Error('offline'); return 'installation-1'; },
       subscribe: async topic => { calls.push(`subscribe:${topic}`); if (fail.has(`subscribe:${topic}`)) throw new Error('subscribe failed'); },
@@ -213,6 +213,50 @@ describe('NotificationCoordinator', () => {
     expect(h.calls.indexOf('prepareRestore')).toBeLessThan(h.calls.indexOf('cancelLocal'));
     expect(h.saved?.mode).toBe('PUSH');
     expect(h.calls).not.toContain('resumeLocal');
+  });
+
+  it('retries rollback on reconcile after permission verification and cleanup fail', async () => {
+    const h = harness({ version: 1, mode: 'MIGRATING', promptSeen: true, consent: true, tokenKey: 'installation-1', confirmedTopics: [topic1, topic2], phase: 'CANCELLING_LOCAL', cleanupTopics: [topic1, topic2], restoreLocal: true });
+    h.fail.add('permissionsThrow');
+    h.fail.add(`unsubscribe:${topic2}`);
+    const coordinator = new NotificationCoordinator(h.ports);
+    await expectAsync(coordinator.start()).toBeRejected();
+    expect(h.saved?.phase).toBe('ROLLBACK');
+    expect(h.calls).not.toContain('resumeLocal');
+    h.fail.clear();
+    await coordinator.reconcile(preferences([1]));
+    expect(h.saved?.mode).toBe('LOCAL');
+    expect(h.calls.indexOf('resumeLocal')).toBeGreaterThan(h.calls.lastIndexOf(`unsubscribe:${topic2}`));
+    expect(h.calls).toContain('restoreLocal');
+  });
+
+  it('retries MIGRATING cleanup on token event after token verification fails', async () => {
+    const h = harness({ version: 1, mode: 'MIGRATING', promptSeen: true, consent: true, tokenKey: 'installation-1', confirmedTopics: [topic1, topic2], phase: 'CANCELLING_LOCAL', cleanupTopics: [topic1, topic2], restoreLocal: true });
+    h.fail.add('getToken');
+    h.fail.add(`unsubscribe:${topic2}`);
+    const coordinator = new NotificationCoordinator(h.ports);
+    await expectAsync(coordinator.start()).toBeRejected();
+    expect(h.saved?.phase).toBe('ROLLBACK');
+    h.fail.clear();
+    await coordinator.onTokenChanged();
+    expect(h.saved?.mode).toBe('LOCAL');
+    expect(h.calls.indexOf('resumeLocal')).toBeGreaterThan(h.calls.lastIndexOf(`unsubscribe:${topic2}`));
+  });
+
+  it('preserves a concurrent preference update while start reads stale storage', async () => {
+    const h = harness();
+    let enterRead!: () => void;
+    let finishRead!: (value: NotificationPreferences) => void;
+    const readStarted = new Promise<void>(resolve => { enterRead = resolve; });
+    h.ports.readPreferences = () => { enterRead(); return new Promise(resolve => { finishRead = resolve; }); };
+    const coordinator = new NotificationCoordinator(h.ports);
+    const starting = coordinator.start();
+    await readStarted;
+    const updating = coordinator.reconcile(preferences([2]));
+    finishRead(preferences([1]));
+    await Promise.all([starting, updating]);
+    const refreshed = h.localRefresh.calls.mostRecent().args[0] as NotificationPreferences;
+    expect(refreshed.canteens.map(c => c.canteen.id)).toEqual([2]);
   });
 
   it('never resumes local scheduling when PUSH is offline', async () => {

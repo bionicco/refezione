@@ -259,6 +259,23 @@ describe('NotificationCoordinator', () => {
     expect(refreshed.canteens.map(c => c.canteen.id)).toEqual([2]);
   });
 
+  it('preserves a concurrent preference update while state load is pending', async () => {
+    const h = harness();
+    h.prefs = preferences([1]);
+    let enterLoad!: () => void;
+    let finishLoad!: (value: NotificationState | null) => void;
+    const loadStarted = new Promise<void>(resolve => { enterLoad = resolve; });
+    h.ports.state.load = () => { enterLoad(); return new Promise(resolve => { finishLoad = resolve; }); };
+    const coordinator = new NotificationCoordinator(h.ports);
+    const starting = coordinator.start();
+    await loadStarted;
+    const updating = coordinator.reconcile(preferences([2]));
+    finishLoad(null);
+    await Promise.all([starting, updating]);
+    const refreshed = h.localRefresh.calls.mostRecent().args[0] as NotificationPreferences;
+    expect(refreshed.canteens.map(c => c.canteen.id)).toEqual([2]);
+  });
+
   it('never resumes local scheduling when PUSH is offline', async () => {
     const h = harness({ version: 1, mode: 'PUSH', promptSeen: true, consent: true, tokenKey: 'installation-1', confirmedTopics: [topic1], cleanupTopics: [] });
     h.fail.add('getToken');

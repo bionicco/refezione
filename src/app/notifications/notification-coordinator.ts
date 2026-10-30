@@ -41,8 +41,8 @@ export class NotificationCoordinator {
 
   start(): Promise<void> {
     return this.enqueue(async () => {
-      this.current = (await this.ports.state.load()) || this.snapshot(INITIAL_NOTIFICATION_STATE);
       const revision = this.preferenceRevision;
+      this.current = (await this.ports.state.load()) || this.snapshot(INITIAL_NOTIFICATION_STATE);
       const storedPreferences = await this.ports.readPreferences();
       if (revision === this.preferenceRevision) this.latestPreferences = this.snapshot(storedPreferences);
       this.started = true;

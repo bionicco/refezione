@@ -68,7 +68,10 @@ export class NotificationsService {
       push: this.push,
     });
     this.coordinator = coordinator;
-    await coordinator.start();
+    // Listen even if startup fails (e.g. a subscribe offline): a notification
+    // tap on a cold start must still reach the presenter. listen() is idempotent.
+    try { await coordinator.start(); }
+    catch (error) { await this.ensurePushListeners(); throw error; }
     await this.publish();
     this.consentDialogPending = !coordinator.state.promptSeen && coordinator.state.mode === 'LOCAL';
     await this.ensurePushListeners();

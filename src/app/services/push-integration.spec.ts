@@ -353,4 +353,18 @@ describe('push integration', () => {
     expect(local.resume).not.toHaveBeenCalled();
     expect(alert.create).not.toHaveBeenCalled();
   });
+
+  it('still listens for notification clicks when PUSH startup fails', async () => {
+    const { service, settingsService, push, saved } = make();
+    (service as any).isNative = true;
+    settingsService.getMyCanteens = async () => [{ name: 'Scuola', notifications: true, canteen: { id: 1 } }];
+    saved.set('pushNotificationState', {
+      version: 1, mode: 'PUSH', promptSeen: true, consent: true,
+      tokenKey: 'token', confirmedTopics: [], cleanupTopics: [],
+    });
+    push.subscribe.and.rejectWith(new Error('offline'));
+    await service.initialize();
+    expect(push.listen).toHaveBeenCalledTimes(1);
+    expect(service.status$.value).toEqual(jasmine.objectContaining({ mode: 'PUSH', sync: 'PENDING' }));
+  });
 });

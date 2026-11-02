@@ -1,13 +1,14 @@
-import { Subject, of, from, EMPTY } from 'rxjs';
-import { NotificationsService } from './notifications.service';
+﻿import { Subject, of, from, EMPTY } from 'rxjs';
+import { LocalNotificationsService } from './local-notifications.service';
 import { Settings } from '../models/settings';
 import { CalendarEventGroup } from '../models/event';
+import { EventsService } from './events.service';
 
-describe('NotificationsService', () => {
+describe('LocalNotificationsService', () => {
   const settings: Settings = { notifications: true, notificationsDay: 1, notificationsTimeHour: 12, notificationsTimeMinute: 10 };
   const menuDate = new Date(2026, 9, 27);
   const events: CalendarEventGroup[] = [{ date: menuDate, events: [{ foods: ['Pasta'], canteen: { name: 'Scuola', notifications: true } as any }] }];
-  let service: NotificationsService;
+  let service: LocalNotificationsService;
   let order: string[];
   let schedule: jasmine.Spy;
   let checkPermissions: jasmine.Spy;
@@ -26,11 +27,12 @@ describe('NotificationsService', () => {
       checkPermissions,
       requestPermissions,
     };
-    service = new NotificationsService(
+    service = new LocalNotificationsService(
       { updatedSettings: new Subject<Settings>(), getSettings: async () => settings, getMyCanteens: async () => [] } as any,
       { events: new Subject<CalendarEventGroup[]>(), getEvents: () => of(events) } as any
     );
     (service as any).localNotifications = plugin;
+    (service as any).isNative = true;
     (service as any).now = () => new Date(2026, 9, 26, 9);
   });
 
@@ -49,9 +51,18 @@ describe('NotificationsService', () => {
 
   it('does not schedule when display permission is denied', async () => {
     checkPermissions.and.resolveTo({ display: 'denied' });
-    requestPermissions.and.resolveTo({ display: 'denied' });
-    await service.setNotifications(settings, events);
+    await expectAsync(service.setNotifications(settings, events)).toBeRejectedWithError('Local notification permission denied');
+    await expectAsync(service.setNotifications(settings, events)).toBeRejectedWithError('Local notification permission denied');
+    expect(requestPermissions).not.toHaveBeenCalled();
+    expect(plugin.cancel).not.toHaveBeenCalled();
     expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it('requests local permission once when it is still promptable and an alarm exists', async () => {
+    checkPermissions.and.resolveTo({ display: 'prompt' });
+    await service.setNotifications(settings, events);
+    expect(requestPermissions).toHaveBeenCalledTimes(1);
+    expect(schedule).toHaveBeenCalledTimes(1);
   });
 
   it('skips empty native cancellations and still schedules new alarms', async () => {
@@ -71,16 +82,18 @@ describe('NotificationsService', () => {
   });
 
   it('clears pending alarms when enabled settings have no selected schools', async () => {
-    service = new NotificationsService(
+    service = new LocalNotificationsService(
       { updatedSettings: new Subject<Settings>(), getSettings: async () => settings, getMyCanteens: async () => [] } as any,
       { events: new Subject<CalendarEventGroup[]>(), getEvents: () => EMPTY } as any
     );
     (service as any).localNotifications = plugin;
+    (service as any).isNative = true;
     (service as any).now = () => new Date(2026, 9, 26, 9);
 
     await expectAsync(service.setNotifications(settings)).toBeResolved();
     expect(order).toEqual(['getPending', 'cancel:done']);
     expect(schedule).not.toHaveBeenCalled();
+    expect(checkPermissions).not.toHaveBeenCalled();
   });
 
   it('schedules the menu at local time without mutating the menu date', async () => {
@@ -93,11 +106,12 @@ describe('NotificationsService', () => {
   it('does not let an older slow event fetch cancel a newer setting', async () => {
     let release!: (value: CalendarEventGroup[]) => void;
     const slowEvents = new Promise<CalendarEventGroup[]>(resolve => { release = resolve; });
-    service = new NotificationsService(
+    service = new LocalNotificationsService(
       { updatedSettings: new Subject<Settings>(), getSettings: async () => settings, getMyCanteens: async () => [] } as any,
       { events: new Subject<CalendarEventGroup[]>(), getEvents: () => from(slowEvents) } as any
     );
     (service as any).localNotifications = plugin;
+    (service as any).isNative = true;
     (service as any).now = () => new Date(2026, 9, 26, 9);
     const old = service.setNotifications(settings);
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -135,11 +149,12 @@ describe('NotificationsService', () => {
     const slowEvents = new Promise<CalendarEventGroup[]>(resolve => { releaseEvents = resolve; });
     const slowCancel = new Promise<void>(resolve => { releaseCancel = resolve; });
     plugin.cancel.and.callFake(async () => { await slowCancel; order.push('cancel:done'); });
-    service = new NotificationsService(
+    service = new LocalNotificationsService(
       { updatedSettings: new Subject<Settings>(), getMyCanteens: async () => [] } as any,
       { events: new Subject<CalendarEventGroup[]>(), getEvents: () => from(slowEvents) } as any
     );
     (service as any).localNotifications = plugin;
+    (service as any).isNative = true;
     (service as any).now = () => new Date(2026, 9, 26, 9);
     const old = service.setNotifications(settings);
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -156,11 +171,12 @@ describe('NotificationsService', () => {
   it('captures supplied events before waiting for settings', async () => {
     let release!: (value: Settings) => void;
     const slowSettings = new Promise<Settings>(resolve => { release = resolve; });
-    service = new NotificationsService(
+    service = new LocalNotificationsService(
       { updatedSettings: new Subject<Settings>(), getSettings: () => slowSettings } as any,
       { events: new Subject<CalendarEventGroup[]>() } as any
     );
     (service as any).localNotifications = plugin;
+    (service as any).isNative = true;
     (service as any).now = () => new Date(2026, 9, 26, 9);
     const supplied: CalendarEventGroup[] = [{ date: new Date(2026, 9, 27), events: [{ foods: ['Pasta'], canteen: { name: 'Scuola', notifications: true } as any }] }];
     const work = service.setNotifications(undefined, supplied);
@@ -176,13 +192,45 @@ describe('NotificationsService', () => {
   });
 
   it('clears pending alarms immediately when switched off even if event fetch would stall', async () => {
-    service = new NotificationsService(
+    service = new LocalNotificationsService(
       { updatedSettings: new Subject<Settings>(), getMyCanteens: async () => [] } as any,
       { events: new Subject<CalendarEventGroup[]>(), getEvents: () => { throw new Error('fetch should not run'); } } as any
     );
     (service as any).localNotifications = plugin;
+    (service as any).isNative = true;
     (service as any).now = () => new Date(2026, 9, 26, 9);
     await service.setNotifications({ ...settings, notifications: false });
     expect(order).toEqual(['getPending', 'cancel:done']);
+  });
+  it('keeps pending alarms untouched while paused', async () => {
+    service.pause();
+    await service.setNotifications(settings, events);
+    expect(order).toEqual([]);
+  });
+
+  it('refuses migration restore when a selected school has no cached menu', async () => {
+    const school = { name: 'Scuola', notifications: true, canteen: { id: 1 } } as any;
+    const local = new LocalNotificationsService(
+      { getSettings: async () => settings, getMyCanteens: async () => [school], getCachedResultOrNull: async () => null } as any,
+      { normalizeEvents: () => [] } as any
+    );
+    await expectAsync(local.prepareRestore({ settings, canteens: [school] })).toBeRejected();
+  });
+
+  it('restores cached menu alarms with current school preferences', async () => {
+    const school = { name: 'Scuola attuale', notifications: true, canteen: { id: 1, separator: ',' } } as any;
+    const staleSchool = { ...school, name: 'Vecchio nome', notifications: false };
+    const raw = [{ summary: 'Pasta', start: { date: '2026-10-27' }, canteen: staleSchool, recurrence: [], status: 'confirmed' }];
+    const local = new LocalNotificationsService(
+      { getCachedResultOrNull: async () => raw } as any,
+      { normalizeEvents: EventsService.prototype.normalizeEvents } as any,
+    );
+    (local as any).localNotifications = plugin;
+    (local as any).isNative = true;
+    (local as any).now = () => new Date(2026, 9, 26, 9);
+    const restore = await local.prepareRestore({ settings: { ...settings, notificationsDay: 0 }, canteens: [school] });
+    await restore();
+    expect(schedule).toHaveBeenCalledTimes(1);
+    expect(schedule.calls.mostRecent().args[0].notifications[0].largeBody).toContain('Scuola attuale');
   });
 });

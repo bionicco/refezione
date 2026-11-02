@@ -3,6 +3,8 @@ import { LocalCanteen } from '../models/canteen';
 import { SettingsService } from '../services/settings.service';
 import { Settings } from '../models/settings';
 import { version } from 'src/assets/version';
+import { Capacitor } from '@capacitor/core';
+import { NotificationsService } from '../services/notifications.service';
 
 @Component({
   selector: 'app-tab2',
@@ -21,9 +23,11 @@ export class Tab2Page implements OnInit {
   myCanteens: LocalCanteen[] = [];
 
   version = version;
+  readonly isAndroid = Capacitor.getPlatform() === 'android';
 
   constructor(
-    private settingsService: SettingsService
+    private settingsService: SettingsService,
+    public notificationsService: NotificationsService,
   ) {
 
   }
@@ -69,6 +73,8 @@ export class Tab2Page implements OnInit {
   updateSettings() {
     this.settingsService.updateSettings(this.settings);
   }
+
+  activatePush() { void this.notificationsService.activatePush(); }
 
 
 

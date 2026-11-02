@@ -31,6 +31,7 @@ export class SettingsService {
   updatedCanteens: Subject<LocalCanteen[]> = new Subject();
 
   updatedSettings: Subject<Settings> = new Subject();
+  readonly ready: Promise<void>;
 
 
   palette = ["#fd7f6f", "#7eb0d5", "#b2e061", "#bd7ebe", "#ffb55a", "#f5E163", "#beb9db", "#fdcce5", "#8bd3c7"]
@@ -40,17 +41,19 @@ export class SettingsService {
     private router: Router,
     private toastController: ToastController
   ) {
-    this.init();
+    this.ready = this.init();
   }
 
   async init() {
     // If using a custom driver:
     // await this.storage.defineDriver(MyCustomDriver)
     await this.storage.create();
-    this.canteens = await this.getMyCanteens();
+    this.canteens = await this.storage.get(CANTINE_STORAGE_KEY) || [];
+    this.settings = await this.storage.get(SETTINGS_STORAGE_KEY) || this.settings;
   }
 
   async getMyCanteens(): Promise<LocalCanteen[]> {
+    await this.ready;
     const canteens = await this.storage.get(CANTINE_STORAGE_KEY);
     return canteens || [];
   }
@@ -112,6 +115,11 @@ export class SettingsService {
     return results;
   }
 
+  async getCachedResultOrNull(canteen: LocalCanteen): Promise<CalendarEventRaw[] | null> {
+    await this.ready;
+    return await this.storage.get(`${SETTINGS_CACHE_KEY}-${canteen.canteen.id}`);
+  }
+
   async saveCacheResult(canteen: LocalCanteen, results: CalendarEventRaw[]): Promise<void> {
     await this.storage.set(`${SETTINGS_CACHE_KEY}-${canteen.canteen.id}`, results);
   }
@@ -127,6 +135,7 @@ export class SettingsService {
   }
 
   async getSettings() {
+    await this.ready;
     this.settings = await this.storage.get(SETTINGS_STORAGE_KEY) || this.settings;
     return this.settings;
   }

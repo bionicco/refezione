@@ -78,6 +78,15 @@
           </ion-select>
         </ion-item>
       </ion-list>
+      <ng-container *ngIf="notificationsService.status$ | async as status">
+        <ion-note *ngIf="!isAndroid">Le notifiche sono disponibili nell'app Android.</ion-note>
+        <ion-note *ngIf="isAndroid && status.mode === 'LOCAL' && status.sync !== 'DENIED'">Notifiche locali attive.</ion-note>
+        <ion-note *ngIf="isAndroid && status.mode === 'LOCAL' && status.sync === 'DENIED'">Notifiche locali disattivate nelle impostazioni Android.</ion-note>
+        <ion-note *ngIf="isAndroid && status.mode === 'PUSH' && status.sync === 'READY'">Notifiche push attive.</ion-note>
+        <ion-note *ngIf="isAndroid && status.mode !== 'LOCAL' && status.sync !== 'READY'">Aggiornamento push in attesa: le vecchie iscrizioni potrebbero restare attive fino alla sincronizzazione.</ion-note>
+        <ion-note *ngIf="isAndroid && status.message" style="display: block">{{status.message}}</ion-note>
+        <ion-button *ngIf="isAndroid && status.mode === 'LOCAL'" expand="block" (click)="activatePush()">Passa alle push</ion-button>
+      </ng-container>
     </ion-card-content>
   </ion-card>
 

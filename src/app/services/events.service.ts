@@ -5,7 +5,7 @@ import { CalendarEventGroup, CalendarEventRaw } from '../models/event';
 import { LocalCanteen, RemoteCanteen } from '../models/canteen';
 import { add } from 'date-fns';
 import { SettingsService } from './settings.service';
-import { RRule } from 'rrule';
+import { rrulestr } from 'rrule';
 
 const baseUrl = 'https://refezione-be.vercel.app/api';
 const defaultAddDays = -7;
@@ -37,6 +37,7 @@ export class EventsService {
   }
 
   async getCanteens(): Promise<Observable<RemoteCanteen[]>> {
+    await this.settingsService.ready;
     const myCatines = await this.settingsService.getMyCanteens();
     return this.http.get<any>(`${baseUrl}/refezione`).pipe(map((res) => {
       res.forEach((canteen: RemoteCanteen) => {
@@ -103,12 +104,12 @@ export class EventsService {
       }
       let days = [event.start.date];
       if (event.recurrence?.length) {
-        let recurrence = event.recurrence[0];
-        if (!recurrence.includes('COUNT') && !recurrence.includes('UNTIL')) {
-          recurrence += ';COUNT=' + MAX_RECURRENCE;
-        }
-        const stringRule = `DTSTART:${event.start.date.replace(/-/g, '')}T000000Z\n${recurrence}`;
-        const rule = RRule.fromString(stringRule);
+        const recurrence = event.recurrence.map(line =>
+          /^RRULE:/i.test(line) && !/(?:^|;)(COUNT|UNTIL)=/i.test(line)
+            ? `${line};COUNT=${MAX_RECURRENCE}`
+            : line);
+        const stringRule = `DTSTART:${event.start.date.replace(/-/g, '')}T000000Z\n${recurrence.join('\n')}`;
+        const rule = rrulestr(stringRule, { forceset: true });
         days = rule.all().map(d =>
           `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`);
       }

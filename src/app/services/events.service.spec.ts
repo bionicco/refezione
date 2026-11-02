@@ -89,4 +89,27 @@ describe('EventsService recurring all-day menus', () => {
       { day: '2026-10-27', foods: ['B menu', 'C menu', 'One-off menu'] },
     ]);
   });
+
+  it('keeps date exclusions when EXDATE precedes RRULE in a calendar recurrence', () => {
+    const master = event('series-a', '2026-12-07', 'Daily menu', a, [
+      'EXDATE;VALUE=DATE:20261208',
+      'RRULE:FREQ=DAILY;COUNT=3',
+    ]);
+    expect(menus([master])).toEqual([
+      { day: '2026-12-07', foods: ['Daily menu'] },
+      { day: '2026-12-09', foods: ['Daily menu'] },
+    ]);
+  });
+
+  it('caps an unbounded RRULE without changing its EXDATE', () => {
+    const master = event('series-a', '2026-12-01', 'Daily menu', a, [
+      'EXDATE;VALUE=DATE:20261202',
+      'RRULE:FREQ=DAILY',
+    ]);
+    const dates = menus([master]).map(menu => menu.day);
+    expect(dates).toEqual([
+      '2026-12-01', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06',
+      '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10',
+    ]);
+  });
 });

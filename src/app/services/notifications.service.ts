@@ -1,69 +1,160 @@
 import { Injectable } from '@angular/core';
-import { LocalNotifications } from '@capacitor/local-notifications';
-import { lastValueFrom } from 'rxjs';
-import { CalendarEventGroup } from '../models/event';
-import { Settings } from '../models/settings';
+import { Capacitor } from '@capacitor/core';
+import { Storage } from '@ionic/storage-angular';
+import { AlertController } from '@ionic/angular';
+import { BehaviorSubject } from 'rxjs';
+import { environment } from '../../environments/environment';
+import { NotificationCoordinator } from '../notifications/notification-coordinator';
+import { INITIAL_NOTIFICATION_STATE, NotificationMode, NotificationPreferences, NotificationState } from '../notifications/notification-state';
 import { EventsService } from './events.service';
-import { buildLocalNotificationPlan } from './local-notification-plan';
+import { FirebaseMessagingService } from './firebase-messaging.service';
+import { LocalNotificationsService } from './local-notifications.service';
 import { SettingsService } from './settings.service';
+
+const STATE_KEY = 'pushNotificationState';
+type Sync = 'READY' | 'PENDING' | 'DENIED' | 'ERROR';
 
 @Injectable({ providedIn: 'root' })
 export class NotificationsService {
-  private localNotifications = LocalNotifications;
-  private now = () => new Date();
-  private pending: Promise<void> = Promise.resolve();
+  readonly status$ = new BehaviorSubject<{ mode: NotificationMode; sync: Sync; message?: string }>({ mode: 'LOCAL', sync: 'READY' });
+  private readonly isNative = Capacitor.getPlatform() === 'android';
+  private coordinator?: NotificationCoordinator;
+  private initializing?: Promise<void>;
   private revision = 0;
+  private consentDialogPending = false;
 
-  constructor(private settingsService: SettingsService, private eventService: EventsService) {
-    this.settingsService.updatedSettings.subscribe(settings => { void this.setNotifications(settings); });
-    this.eventService.events.subscribe(events => { void this.setNotifications(undefined, events); });
+  constructor(
+    private settings: SettingsService,
+    private events: EventsService,
+    private local: LocalNotificationsService,
+    private push: FirebaseMessagingService,
+    private storage: Storage,
+    private alerts: AlertController,
+  ) {}
+
+  initialize(): Promise<void> {
+    if (!this.initializing) {
+      this.initializing = this.start().catch(error => {
+        this.consentDialogPending = false;
+        void this.publish(error);
+        this.initializing = undefined;
+      });
+    }
+    return this.initializing;
   }
 
-  async setNotifications(settings?: Settings, events?: CalendarEventGroup[]): Promise<void> {
-    const revision = ++this.revision;
-    const suppliedEvents = events && this.snapshotEvents(events);
-    const snapshotSettings = settings ? { ...settings } : { ...await this.settingsService.getSettings() };
-    if (revision !== this.revision) return;
-    const fetchedEvents = !snapshotSettings.notifications || suppliedEvents
-      ? undefined
-      : await lastValueFrom(this.eventService.getEvents(await this.settingsService.getMyCanteens()), { defaultValue: [] });
-    if (revision !== this.revision) return;
-    const snapshotEvents = suppliedEvents || this.snapshotEvents(fetchedEvents || []);
-
-    const run = this.pending.catch(() => undefined).then(async () => {
-      if (revision !== this.revision) return;
-      await this.cancelPendingNow();
-      if (revision !== this.revision || !snapshotSettings.notifications) return;
-      let permission = await this.localNotifications.checkPermissions();
-      if (revision !== this.revision) return;
-      if (permission.display !== 'granted') permission = await this.localNotifications.requestPermissions();
-      if (revision !== this.revision || permission.display !== 'granted') return;
-      const notifications = buildLocalNotificationPlan(snapshotSettings, snapshotEvents, this.now());
-      if (notifications.length) await this.localNotifications.schedule({ notifications });
+  private async start(): Promise<void> {
+    await this.settings.ready;
+    if (!this.isNative) {
+      this.status$.next({ mode: 'LOCAL', sync: 'READY', message: 'Le notifiche sono disponibili nell’app Android.' });
+      return;
+    }
+    const coordinator = new NotificationCoordinator({
+      environment: environment.production ? 'prod' : 'test', isNative: this.isNative,
+      state: {
+        load: async () => (await this.storage.get(STATE_KEY)) || null,
+        save: async (state: NotificationState) => { await this.storage.set(STATE_KEY, state); },
+      },
+      readPreferences: () => this.preferences(),
+      local: this.local,
+      push: this.push,
     });
-    this.pending = run;
-    return run;
+    this.coordinator = coordinator;
+    await coordinator.start();
+    await this.publish();
+    this.consentDialogPending = !coordinator.state.promptSeen && coordinator.state.mode === 'LOCAL';
+    await this.ensurePushListeners();
+    if (this.consentDialogPending) await this.showConsent();
+    this.settings.updatedSettings.subscribe(() => { void this.reconcile(); });
+    this.settings.updatedCanteens.subscribe(() => { void this.reconcile(); });
+    this.events.events.subscribe(() => { void this.reconcile(); });
   }
 
-  cancelPending(): Promise<void> {
-    ++this.revision;
-    const run = this.pending.catch(() => undefined).then(() => this.cancelPendingNow());
-    this.pending = run;
-    return run;
+  private async preferences(): Promise<NotificationPreferences> {
+    const [settings, canteens] = await Promise.all([this.settings.getSettings(), this.settings.getMyCanteens()]);
+    return { settings: { ...settings }, canteens: canteens.map(c => ({ ...c, canteen: { ...c.canteen } })) };
   }
 
-  private async cancelPendingNow(): Promise<void> {
-    const pending = await this.localNotifications.getPending();
-    if (pending.notifications.length) await this.localNotifications.cancel(pending);
+  private async reconcile(): Promise<void> {
+    const revision = ++this.revision;
+    const preferences = await this.preferences();
+    if (revision !== this.revision || !this.coordinator) return;
+    if (this.consentDialogPending && this.coordinator.state.mode === 'LOCAL') return;
+    try { await this.coordinator.reconcile(preferences); await this.publish(); }
+    catch (error) { await this.publish(error); }
   }
 
-  private snapshotEvents(events: CalendarEventGroup[]): CalendarEventGroup[] {
-    return events.map(group => ({
-      date: new Date(group.date),
-      events: group.events.map(event => ({
-        foods: [...event.foods],
-        canteen: { ...event.canteen, canteen: { ...event.canteen.canteen } },
-      })),
-    }));
+  async retry(): Promise<void> {
+    await this.initialize();
+    if (this.initializing && this.coordinator) {
+      await this.ensurePushListeners();
+      await this.reconcile();
+    }
+  }
+
+  private async ensurePushListeners(): Promise<void> {
+    try { await this.push.listen(() => { void this.retryToken(); }); }
+    catch (error) { await this.publish(error); }
+  }
+
+  private async retryToken(): Promise<void> {
+    if (!this.coordinator) return;
+    try { await this.coordinator.onTokenChanged(); await this.publish(); }
+    catch (error) { await this.publish(error); }
+  }
+
+  async deferPush(): Promise<void> {
+    await this.initialize();
+    if (!this.coordinator) return;
+    await this.coordinator.deferPush();
+    await this.publish();
+  }
+
+  async activatePush(): Promise<void> {
+    await this.initialize();
+    if (!this.coordinator) return;
+    this.status$.next({ mode: 'LOCAL', sync: 'PENDING', message: 'Attivazione in corso' });
+    try {
+      if (!await this.push.isConfigured()) throw new Error('Firebase non configurato su questa installazione');
+      await this.coordinator.activatePush();
+      await this.publish(this.coordinator.error);
+    } catch (error) { await this.publish(error); }
+  }
+
+  private async publish(error?: unknown): Promise<void> {
+    const state = this.coordinator?.state || INITIAL_NOTIFICATION_STATE;
+    let localDenied = false;
+    if (this.isNative && state.mode === 'LOCAL') {
+      try { localDenied = await this.local.permissionStatus() === 'denied'; }
+      catch (permissionError) { error ||= permissionError; }
+    }
+    const message = error instanceof Error ? error.message : localDenied ? 'Le notifiche sono disattivate nelle impostazioni Android.' : undefined;
+    const sync: Sync = message?.includes('denied') || (!error && localDenied) ? 'DENIED' : error ? (state.mode === 'LOCAL' ? 'ERROR' : 'PENDING') : state.mode === 'MIGRATING' ? 'PENDING' : 'READY';
+    this.status$.next({ mode: state.mode, sync, message });
+  }
+
+  private async showConsent(): Promise<void> {
+    const alert = await this.alerts.create({
+      header: 'Notifiche più aggiornate',
+      message: 'Le notifiche possono ora arrivare direttamente dal servizio, usando i menu disponibili al momento dell’invio. Così saranno più aggiornate e non dovrai riaprire l’app per rinnovarle. Se scegli Non ora continuerai a usare le notifiche locali; potrai attivare le push dalle impostazioni.',
+      backdropDismiss: true,
+      buttons: [
+        { text: 'Non ora', role: 'defer' },
+        { text: 'Attiva le notifiche push', role: 'activate' },
+      ],
+    });
+    const dismissed = alert.onDidDismiss();
+    await alert.present();
+    // Recording presentation as a deferred choice also covers backdrop and
+    // Android back dismissal. Only the explicit activate button can consent.
+    await this.coordinator!.deferPush();
+    void dismissed.then(async ({ role }) => {
+      this.consentDialogPending = false;
+      await this.reconcile();
+      if (role === 'activate') await this.activatePush();
+    }).catch(error => {
+      this.consentDialogPending = false;
+      void this.publish(error);
+    });
   }
 }

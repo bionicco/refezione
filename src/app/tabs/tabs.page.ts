@@ -1,5 +1,4 @@
 import { Component } from '@angular/core';
-import { NotificationsService } from '../services/notifications.service';
 
 @Component({
   selector: 'app-tabs',
@@ -8,9 +7,4 @@ import { NotificationsService } from '../services/notifications.service';
   standalone: false
 })
 export class TabsPage {
-
-  constructor(
-    private notificationsService: NotificationsService,
-  ) { }
-
 }

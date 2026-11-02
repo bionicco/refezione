@@ -22,6 +22,7 @@ export class NotificationsService {
   private initializing?: Promise<void>;
   private revision = 0;
   private consentDialogPending = false;
+  private observing = false;
 
   constructor(
     private settings: SettingsService,
@@ -49,10 +50,14 @@ export class NotificationsService {
       this.status$.next({ mode: 'LOCAL', sync: 'READY', message: 'Le notifiche sono disponibili nell’app Android.' });
       return;
     }
+    const persisted = (await this.storage.get(STATE_KEY)) as NotificationState | null;
+    if (persisted && persisted.mode !== 'LOCAL') {
+      this.status$.next({ mode: persisted.mode, sync: 'PENDING' });
+    }
     const coordinator = new NotificationCoordinator({
       environment: environment.production ? 'prod' : 'test', isNative: this.isNative,
       state: {
-        load: async () => (await this.storage.get(STATE_KEY)) || null,
+        load: async () => persisted || null,
         save: async (state: NotificationState) => { await this.storage.set(STATE_KEY, state); },
       },
       readPreferences: () => this.preferences(),
@@ -60,14 +65,29 @@ export class NotificationsService {
       push: this.push,
     });
     this.coordinator = coordinator;
+    this.observeChanges();
     await coordinator.start();
     await this.publish();
     this.consentDialogPending = !coordinator.state.promptSeen && coordinator.state.mode === 'LOCAL';
     await this.ensurePushListeners();
     if (this.consentDialogPending) await this.showConsent();
-    this.settings.updatedSettings.subscribe(() => { void this.reconcile(); });
-    this.settings.updatedCanteens.subscribe(() => { void this.reconcile(); });
-    this.events.events.subscribe(() => { void this.reconcile(); });
+  }
+
+  private observeChanges(): void {
+    if (this.observing) return;
+    this.observing = true;
+    const onChange = () => { void this.reconcileAfterInitialization(); };
+    this.settings.updatedSettings.subscribe(onChange);
+    this.settings.updatedCanteens.subscribe(onChange);
+    this.events.events.subscribe(onChange);
+    window.addEventListener('online', () => { void this.retry(); });
+  }
+
+  private async reconcileAfterInitialization(): Promise<void> {
+    const revision = ++this.revision;
+    await this.initialize();
+    if (revision !== this.revision || !this.initializing) return;
+    await this.reconcile(revision);
   }
 
   private async preferences(): Promise<NotificationPreferences> {
@@ -75,18 +95,22 @@ export class NotificationsService {
     return { settings: { ...settings }, canteens: canteens.map(c => ({ ...c, canteen: { ...c.canteen } })) };
   }
 
-  private async reconcile(): Promise<void> {
-    const revision = ++this.revision;
-    const preferences = await this.preferences();
-    if (revision !== this.revision || !this.coordinator) return;
-    if (this.consentDialogPending && this.coordinator.state.mode === 'LOCAL') return;
-    try { await this.coordinator.reconcile(preferences); await this.publish(); }
-    catch (error) { await this.publish(error); }
+  private async reconcile(revision = ++this.revision): Promise<void> {
+    try {
+      const preferences = await this.preferences();
+      if (revision !== this.revision || !this.coordinator) return;
+      if (this.consentDialogPending && this.coordinator.state.mode === 'LOCAL') return;
+      const mode = this.coordinator.state.mode;
+      if (mode !== 'LOCAL') this.status$.next({ mode, sync: 'PENDING' });
+      await this.coordinator.reconcile(preferences);
+      if (revision === this.revision) await this.publish();
+    } catch (error) { if (revision === this.revision) await this.publish(error); }
   }
 
   async retry(): Promise<void> {
+    const alreadyStarted = !!this.initializing;
     await this.initialize();
-    if (this.initializing && this.coordinator) {
+    if (alreadyStarted && this.initializing && this.coordinator) {
       await this.ensurePushListeners();
       await this.reconcile();
     }

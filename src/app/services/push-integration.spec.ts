@@ -6,7 +6,7 @@ describe('push integration', () => {
   const make = () => {
     const saved = new Map<string, any>();
     const settingsService = { ready: Promise.resolve(), updatedSettings: new Subject<any>(), updatedCanteens: new Subject<any>(),
-      getSettings: async () => settings, getMyCanteens: async () => [] };
+      getSettings: async () => settings, getMyCanteens: async (): Promise<any[]> => [] };
     const eventsService = { events: new Subject<any>() };
     const local = { refresh: jasmine.createSpy('refresh').and.resolveTo(), prepareRestore: jasmine.createSpy('prepareRestore'),
       cancelPending: jasmine.createSpy('cancelPending').and.resolveTo(), pause: jasmine.createSpy('pause'), resume: jasmine.createSpy('resume'),
@@ -102,5 +102,124 @@ describe('push integration', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     await service.retry();
     expect(service.status$.value.sync).toBe('DENIED');
+  });
+
+  it('reconciles the latest preference once when settings change during listener setup', async () => {
+    const { service, settingsService, push, saved, alert } = make();
+    (service as any).isNative = true;
+    const school = { name: 'Scuola', notifications: true, canteen: { id: 1 } };
+    let current = { ...settings };
+    settingsService.getSettings = async () => current;
+    settingsService.getMyCanteens = async () => [school];
+    const oldTopic = 'menu_v1_test_s1_h1200_d0';
+    saved.set('pushNotificationState', {
+      version: 1, mode: 'PUSH', promptSeen: true, consent: true,
+      tokenKey: 'token', confirmedTopics: [oldTopic], cleanupTopics: [],
+    });
+    let release!: () => void;
+    push.listen.and.returnValue(new Promise<void>(resolve => { release = resolve; }));
+    const initializing = service.initialize();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(push.listen).toHaveBeenCalledTimes(1);
+    current = { ...current, notificationsTimeMinute: 10 };
+    settingsService.updatedSettings.next(current);
+    current = { ...current, notificationsDay: 1 };
+    settingsService.updatedSettings.next(current);
+    release();
+    await initializing;
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(push.unsubscribe).toHaveBeenCalledOnceWith(oldTopic);
+    expect(push.subscribe).toHaveBeenCalledOnceWith('menu_v1_test_s1_h1210_d1');
+    expect(alert.create).not.toHaveBeenCalled();
+  });
+
+  it('observes changes after an offline PUSH startup and retries without re-prompting', async () => {
+    const { service, settingsService, push, saved, alert, local } = make();
+    (service as any).isNative = true;
+    const school = { name: 'Scuola', notifications: true, canteen: { id: 1 } };
+    let current = { ...settings };
+    settingsService.getSettings = async () => current;
+    settingsService.getMyCanteens = async () => [school];
+    saved.set('pushNotificationState', {
+      version: 1, mode: 'PUSH', promptSeen: true, consent: true,
+      tokenKey: 'token', confirmedTopics: ['menu_v1_test_s1_h1200_d0'], cleanupTopics: [],
+    });
+    push.permissions.and.rejectWith(new Error('offline'));
+    await service.initialize();
+    expect(service.status$.value.mode).toBe('PUSH');
+    push.permissions.and.resolveTo('granted');
+    current = { ...current, notificationsTimeMinute: 10 };
+    settingsService.updatedSettings.next(current);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(push.unsubscribe).toHaveBeenCalledOnceWith('menu_v1_test_s1_h1200_d0');
+    expect(push.subscribe).toHaveBeenCalledOnceWith('menu_v1_test_s1_h1210_d0');
+    expect(local.resume).not.toHaveBeenCalled();
+    expect(alert.create).not.toHaveBeenCalled();
+  });
+
+  it('retries a failed PUSH startup when connectivity returns in foreground', async () => {
+    let online: EventListener | undefined;
+    spyOn(window, 'addEventListener').and.callFake((type: string, listener: EventListenerOrEventListenerObject) => {
+      if (type === 'online') online = listener as EventListener;
+    });
+    const { service, push, saved, alert } = make();
+    (service as any).isNative = true;
+    saved.set('pushNotificationState', {
+      version: 1, mode: 'PUSH', promptSeen: true, consent: true,
+      tokenKey: 'token', confirmedTopics: [], cleanupTopics: [],
+    });
+    push.permissions.and.rejectWith(new Error('offline'));
+    await service.initialize();
+    expect(service.status$.value.mode).toBe('PUSH');
+    expect(online).toBeDefined();
+    push.permissions.and.resolveTo('granted');
+    online?.(new Event('online'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(push.permissions).toHaveBeenCalledTimes(2);
+    expect(service.status$.value.sync).toBe('READY');
+    expect(alert.create).not.toHaveBeenCalled();
+  });
+
+  it('shows persisted PUSH as pending while startup subscription is unresolved', async () => {
+    const { service, settingsService, push, saved } = make();
+    (service as any).isNative = true;
+    settingsService.getMyCanteens = async () => [{ name: 'Scuola', notifications: true, canteen: { id: 1 } }];
+    saved.set('pushNotificationState', {
+      version: 1, mode: 'PUSH', promptSeen: true, consent: true,
+      tokenKey: 'token', confirmedTopics: [], cleanupTopics: [],
+    });
+    let release!: () => void;
+    push.subscribe.and.returnValue(new Promise<void>(resolve => { release = resolve; }));
+    const initializing = service.initialize();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(push.subscribe).toHaveBeenCalled();
+    expect(service.status$.value).toEqual(jasmine.objectContaining({ mode: 'PUSH', sync: 'PENDING' }));
+    release();
+    await initializing;
+    expect(service.status$.value).toEqual(jasmine.objectContaining({ mode: 'PUSH', sync: 'READY' }));
+  });
+
+  it('shows PUSH pending while a disabled preference awaits unsubscribe', async () => {
+    const { service, settingsService, push, saved, local } = make();
+    (service as any).isNative = true;
+    let current = { ...settings };
+    settingsService.getSettings = async () => current;
+    settingsService.getMyCanteens = async () => [{ name: 'Scuola', notifications: true, canteen: { id: 1 } }];
+    saved.set('pushNotificationState', {
+      version: 1, mode: 'PUSH', promptSeen: true, consent: true,
+      tokenKey: 'token', confirmedTopics: ['menu_v1_test_s1_h1200_d0'], cleanupTopics: [],
+    });
+    await service.initialize();
+    let release!: () => void;
+    push.unsubscribe.and.returnValue(new Promise<void>(resolve => { release = resolve; }));
+    current = { ...current, notifications: false };
+    settingsService.updatedSettings.next(current);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(push.unsubscribe).toHaveBeenCalled();
+    expect(service.status$.value).toEqual(jasmine.objectContaining({ mode: 'PUSH', sync: 'PENDING' }));
+    expect(local.resume).not.toHaveBeenCalled();
+    release();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(service.status$.value).toEqual(jasmine.objectContaining({ mode: 'PUSH', sync: 'READY' }));
   });
 });

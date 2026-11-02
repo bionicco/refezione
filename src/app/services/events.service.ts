@@ -61,20 +61,27 @@ export class EventsService {
   }
 
 
-  getEvents(canteens: LocalCanteen[]): Observable<CalendarEventGroup[]> {
+  // Native alarm refresh requires a real fetch or an existing cache. The UI
+  // keeps its historical empty fallback when the calendar is unavailable.
+  getEvents(canteens: LocalCanteen[], options: { requireCacheOnFailure?: boolean } = {}): Observable<CalendarEventGroup[]> {
     return forkJoin(
       canteens.map(c =>           // <-- `Array#map` function
-        this.downloadOrCached(c)
+        this.downloadOrCached(c, options.requireCacheOnFailure)
       )).pipe(map((items: CalendarEventRaw[][]) => {
         return this.normalizeEvents(items.reduce((acc, val) => acc.concat(val), []), canteens);
       }));
   }
 
-  downloadOrCached(canteen: LocalCanteen): Observable<CalendarEventRaw[]> {
+  downloadOrCached(canteen: LocalCanteen, requireCacheOnFailure = false): Observable<CalendarEventRaw[]> {
     const date = add(new Date().setHours(0, 0, 0, 0), { days: defaultAddDays });
     return this.http.get<any>(`${baseUrl}/refezione?id=${canteen.canteen.id}&date=${date.toISOString()}`).pipe(
-      catchError((err) => {
-        return from(this.settingsService.getCacheResult(canteen))
+      catchError(() => {
+        return from(requireCacheOnFailure
+          ? this.settingsService.getCachedResultOrNull(canteen).then(cached => {
+              if (cached == null) throw new Error('Cached menu unavailable');
+              return cached;
+            })
+          : this.settingsService.getCacheResult(canteen));
       }),
       map((res) => {
         const items: CalendarEventRaw[] = res.data?.items || res;

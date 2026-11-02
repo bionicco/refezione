@@ -58,7 +58,9 @@ export class LocalNotificationsService {
     if (revision !== this.revision) return;
     const fetchedEvents = !snapshotSettings.notifications || suppliedEvents
       ? undefined
-      : await lastValueFrom(this.eventService.getEvents(await this.settingsService.getMyCanteens()), { defaultValue: [] });
+      : await lastValueFrom(this.eventService.getEvents(
+          (await this.settingsService.getMyCanteens()).filter(canteen => canteen.notifications),
+          { requireCacheOnFailure: true }), { defaultValue: [] });
     if (revision !== this.revision) return;
     const snapshotEvents = suppliedEvents || this.snapshotEvents(fetchedEvents || []);
 

@@ -325,4 +325,32 @@ describe('push integration', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(service.status$.value).toEqual(jasmine.objectContaining({ mode: 'PUSH', sync: 'READY' }));
   });
+
+  it('keeps a delayed preference change when a token rotates before it is read', async () => {
+    const { service, settingsService, push, saved, alert, local } = make();
+    (service as any).isNative = true;
+    const school = { name: 'Scuola', notifications: true, canteen: { id: 1 } };
+    settingsService.getMyCanteens = async () => [school];
+    saved.set('pushNotificationState', {
+      version: 1, mode: 'PUSH', promptSeen: true, consent: true,
+      tokenKey: 'token', confirmedTopics: ['menu_v1_test_s1_h1200_d0'], cleanupTopics: [],
+    });
+    await service.initialize();
+    let release!: (value: typeof settings) => void;
+    settingsService.getSettings = () => new Promise(resolve => { release = resolve; });
+    settingsService.updatedSettings.next({ ...settings, notificationsTimeMinute: 10 });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    push.getTokenKey.and.resolveTo('rotated');
+    push.listen.calls.mostRecent().args[0]();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(service.status$.value).toEqual(jasmine.objectContaining({ mode: 'PUSH', sync: 'PENDING' }));
+    release({ ...settings, notificationsTimeMinute: 10 });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(push.subscribe).toHaveBeenCalledWith('menu_v1_test_s1_h1210_d0');
+    expect(push.unsubscribe).toHaveBeenCalledWith('menu_v1_test_s1_h1200_d0');
+    expect(saved.get('pushNotificationState').confirmedTopics).toEqual(['menu_v1_test_s1_h1210_d0']);
+    expect(service.status$.value).toEqual(jasmine.objectContaining({ mode: 'PUSH', sync: 'READY' }));
+    expect(local.resume).not.toHaveBeenCalled();
+    expect(alert.create).not.toHaveBeenCalled();
+  });
 });

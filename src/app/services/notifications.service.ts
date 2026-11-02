@@ -21,6 +21,8 @@ export class NotificationsService {
   private coordinator?: NotificationCoordinator;
   private initializing?: Promise<void>;
   private revision = 0;
+  private tokenRevision = 0;
+  private reconciling = 0;
   private consentDialogPending = false;
   private observing = false;
 
@@ -104,6 +106,7 @@ export class NotificationsService {
   }
 
   private async reconcile(revision = ++this.revision): Promise<void> {
+    this.reconciling++;
     try {
       const preferences = await this.preferences();
       if (revision !== this.revision || !this.coordinator) return;
@@ -113,6 +116,7 @@ export class NotificationsService {
       await this.coordinator.reconcile(preferences);
       if (revision === this.revision) await this.publish();
     } catch (error) { if (revision === this.revision) await this.publish(error); }
+    finally { this.reconciling--; }
   }
 
   async retry(): Promise<void> {
@@ -131,13 +135,16 @@ export class NotificationsService {
 
   private async retryToken(): Promise<void> {
     if (!this.coordinator) return;
-    const revision = ++this.revision;
+    // A token refresh reads no preferences, so it must not invalidate a
+    // preference reconcile still in flight (that change would be dropped).
+    const revision = ++this.tokenRevision;
+    const current = () => revision === this.tokenRevision && !this.reconciling;
     const mode = this.coordinator.state.mode;
     if (mode !== 'LOCAL') this.status$.next({ mode, sync: 'PENDING' });
     try {
       await this.coordinator.onTokenChanged();
-      if (revision === this.revision) await this.publish();
-    } catch (error) { if (revision === this.revision) await this.publish(error); }
+      if (current()) await this.publish();
+    } catch (error) { if (current()) await this.publish(error); }
   }
 
   async deferPush(): Promise<void> {

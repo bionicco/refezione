@@ -189,7 +189,7 @@ describe('LocalNotificationsService', () => {
     await work;
     const plan = schedule.calls.mostRecent().args[0].notifications;
     expect(plan[0].schedule?.at).toEqual(new Date(2026, 9, 27, 12, 10));
-    expect(plan[0].largeBody).toContain('**Scuola**\nPasta');
+    expect(plan[0].largeBody).toContain('Scuola\nPasta');
   });
 
   it('clears pending alarms immediately when switched off even if event fetch would stall', async () => {

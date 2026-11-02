@@ -9,6 +9,7 @@ const config: CapacitorConfig = {
   },
   plugins: {
     LocalNotifications: {
+      // Legacy default for alerts already pending; new ones set ic_stat_school_menu themselves.
       smallIcon: "notification",
       iconColor: "#0fa3b1",
       sound: "bubble.wav",

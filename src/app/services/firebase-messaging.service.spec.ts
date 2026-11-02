@@ -41,4 +41,21 @@ describe('FirebaseMessagingService', () => {
     await Promise.all([service.listen(() => undefined), service.listen(() => undefined)]);
     expect(addListener).toHaveBeenCalledTimes(5);
   });
+
+  it('sends received and clicked notifications to the presenter and still emits them', async () => {
+    const presenter = { handleReceived: jasmine.createSpy('handleReceived').and.resolveTo(), handleAction: jasmine.createSpy('handleAction').and.rejectWith(new Error('boom')) };
+    const withPresenter = new FirebaseMessagingService(presenter as any);
+    const listeners: Record<string, (event: any) => void> = {};
+    (withPresenter as any).messaging = { addListener: async (name: string, fn: any) => { listeners[name] = fn; return { remove: async () => undefined }; } };
+    const emitted: unknown[] = [];
+    withPresenter.received$.subscribe(value => emitted.push(value));
+    await withPresenter.listen(() => undefined);
+    const notification = { title: 't', data: { schoolId: '1' } };
+    listeners['notificationReceived']({ notification });
+    expect(() => listeners['notificationActionPerformed']({ notification: { ...notification, id: 'x' }, actionId: 'tap' })).not.toThrow();
+    await Promise.resolve();
+    expect(presenter.handleReceived).toHaveBeenCalledOnceWith(notification);
+    expect(presenter.handleAction).toHaveBeenCalledTimes(1);
+    expect(emitted).toEqual([notification]);
+  });
 });

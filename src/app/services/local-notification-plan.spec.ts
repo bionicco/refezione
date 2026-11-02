@@ -33,4 +33,22 @@ describe('buildLocalNotificationPlan', () => {
     expect(buildLocalNotificationPlan(settings, disabled, new Date(2026, 9, 25))).toEqual([]);
     expect(buildLocalNotificationPlan(settings, [], new Date(2026, 9, 25))).toEqual([]);
   });
+
+  it('writes readable plain text with the dedicated icon and legacy sound', () => {
+    const two: CalendarEventGroup[] = [{ date, events: [
+      { foods: ['Pasta', 'Mela'], canteen: { name: 'Uno', notifications: true } as any },
+      { foods: ['Riso'], canteen: { name: 'Due', notifications: true } as any },
+    ] }];
+    const plan = buildLocalNotificationPlan(settings, two, new Date(2026, 9, 25));
+    expect(plan.length).toBe(2);
+    plan.forEach(item => {
+      expect(`${item.title}${item.body}${item.largeBody}`).not.toContain('*');
+      expect(item.smallIcon).toBe('ic_stat_school_menu');
+      expect(item.iconColor).toBe('#0fa3b1');
+      expect(item.sound).toBe('android.resource://it.bionicco.refezione/raw/bubble.wav');
+    });
+    expect(plan.map(item => item.id)).toEqual([1, 3]);
+    expect(plan[0].body).toBe(`giorno ${date.toLocaleDateString()}`);
+    expect(plan[0].largeBody).toBe('Uno\nPasta\nMela\n\nDue\nRiso');
+  });
 });

@@ -4,11 +4,11 @@ import { LocalCanteen, RemoteCanteen } from 'src/app/models/canteen';
 import { EventsService } from 'src/app/services/events.service';
 
 import { Component, ElementRef, OnInit, ViewChild } from '@angular/core';
+import { isRealDate } from 'src/app/notifications/notification-presentation';
 import { CalendarEventGroup } from 'src/app/models/event';
 import { IonContent } from '@ionic/angular';
 
-import { isToday } from 'date-fns';
-import { isAfter } from 'date-fns';
+import { format, isAfter, isToday } from 'date-fns';
 
 import { it } from 'date-fns/locale';
 import { ActivatedRoute } from '@angular/router';
@@ -34,6 +34,13 @@ export class CanteenMenuPage implements OnInit {
 
   loading = true;
 
+  /** Menu date (yyyy-MM-dd) to highlight when opened from a notification. */
+  highlightDate?: string;
+
+  notice?: string;
+
+  private loadSequence = 0;
+
 
   dateFormat = 'yyyy/MM/dd';
 
@@ -52,7 +59,8 @@ export class CanteenMenuPage implements OnInit {
   constructor(
     private eventsService: EventsService,
     public config: DateFnsConfigurationService,
-    public activatedRoute: ActivatedRoute
+    public activatedRoute: ActivatedRoute,
+    private host: ElementRef<HTMLElement>
   ) {
 
     this.config.setLocale(it);
@@ -63,12 +71,35 @@ export class CanteenMenuPage implements OnInit {
     this.loading = true;
 
     this.activatedRoute.queryParams.subscribe(async (params) => {
+      // A newer link must win over a slower load of the previous one.
+      const sequence = ++this.loadSequence;
+      const stale = () => sequence !== this.loadSequence;
+      this.loading = true;
       this.canteenId = params['id'];
-      await this.loadCanteen(this.canteenId);
-      await this.loadEvents();
-
+      this.highlightDate = isRealDate(params['menuDate']) ? params['menuDate'] : undefined;
+      const kind = params['kind'] === 'NO_FUTURE_MENU' ? params['kind'] : undefined;
+      this.notice = undefined;
+      this.canteen = undefined;
+      this.eventGroupsPast = [];
+      this.eventGroupsFuture = [];
+      try {
+        await this.loadCanteen(this.canteenId);
+        if (stale()) return;
+        if (!this.canteen) {
+          this.notice = 'Mensa non trovata.';
+        } else {
+          await this.loadEvents(stale);
+          if (stale()) return;
+          this.notice = this.buildNotice(kind);
+        }
+      } catch (error) {
+        if (stale()) return;
+        this.notice = 'Impossibile caricare i menu. Riprovare più tardi.';
+      }
       this.loading = false;
-
+      if (this.highlightDate && !this.notice) {
+        setTimeout(() => this.host.nativeElement.querySelector('.highlight')?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+      }
     });
 
     // this.toggleToday();
@@ -82,7 +113,7 @@ export class CanteenMenuPage implements OnInit {
     }
   }
 
-  async loadEvents() {
+  async loadEvents(stale: () => boolean = () => false) {
     const localCantine: LocalCanteen = {
       name: this.canteen!.name,
       canteen: this.canteen!,
@@ -90,6 +121,7 @@ export class CanteenMenuPage implements OnInit {
     };
 
     const data = await lastValueFrom(this.eventsService.getEvents([localCantine!]));
+    if (stale()) return;
     this.eventGroupsPast = data.filter((x) => !isAfter(x.date, new Date()) && !isToday(x.date));
     if (this.eventGroupsPast.length > 2) {
       this.eventGroupsPast = this.eventGroupsPast.slice(this.eventGroupsPast.length - 2);
@@ -109,6 +141,22 @@ export class CanteenMenuPage implements OnInit {
   //   }, 500);
 
   // };
+
+  isHighlighted(date: Date): boolean {
+    return !!this.highlightDate && format(date, 'yyyy-MM-dd') === this.highlightDate;
+  }
+
+  private buildNotice(kind?: string): string | undefined {
+    if (kind === 'NO_FUTURE_MENU' && !this.eventGroupsFuture.length) {
+      return 'Menu esauriti: al momento non risultano menu per i prossimi giorni. Le notifiche riprenderanno quando verranno pubblicati nuovi menu.';
+    }
+    if (this.highlightDate && kind !== 'NO_FUTURE_MENU' &&
+        ![...this.eventGroupsPast, ...this.eventGroupsFuture].some(group => this.isHighlighted(group.date))) {
+      const [year, month, day] = this.highlightDate.split('-');
+      return `Il menu del ${day}/${month}/${year} non è disponibile nei dati attuali.`;
+    }
+    return undefined;
+  }
 
   isToday(date: Date): boolean {
     return isToday(date);

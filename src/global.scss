@@ -88,3 +88,8 @@ button.alert-button.alert-button-confirm {
     width: 100%;
     display: block;
 }
+
+// Push messages carry one dish per line.
+.push-alert .alert-message {
+    white-space: pre-line;
+}

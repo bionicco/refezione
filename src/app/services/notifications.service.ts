@@ -35,6 +35,7 @@ export class NotificationsService {
 
   initialize(): Promise<void> {
     if (!this.initializing) {
+      if (this.isNative) this.observeChanges();
       this.initializing = this.start().catch(error => {
         this.consentDialogPending = false;
         void this.publish(error);
@@ -65,7 +66,6 @@ export class NotificationsService {
       push: this.push,
     });
     this.coordinator = coordinator;
-    this.observeChanges();
     await coordinator.start();
     await this.publish();
     this.consentDialogPending = !coordinator.state.promptSeen && coordinator.state.mode === 'LOCAL';
@@ -86,7 +86,15 @@ export class NotificationsService {
   private async reconcileAfterInitialization(): Promise<void> {
     const revision = ++this.revision;
     await this.initialize();
+    if (revision !== this.revision) return;
+    // One retry for a change that arrived during a failed startup. A later
+    // change or online event can retry again if the network remains down.
+    const restarted = !this.initializing;
+    if (restarted) await this.initialize();
     if (revision !== this.revision || !this.initializing) return;
+    // A successful PUSH startup already reconciles the latest preferences.
+    // LOCAL startup only resumes its planner, so it still needs a refresh.
+    if (restarted && this.coordinator?.state.mode !== 'LOCAL') return;
     await this.reconcile(revision);
   }
 
@@ -123,8 +131,13 @@ export class NotificationsService {
 
   private async retryToken(): Promise<void> {
     if (!this.coordinator) return;
-    try { await this.coordinator.onTokenChanged(); await this.publish(); }
-    catch (error) { await this.publish(error); }
+    const revision = ++this.revision;
+    const mode = this.coordinator.state.mode;
+    if (mode !== 'LOCAL') this.status$.next({ mode, sync: 'PENDING' });
+    try {
+      await this.coordinator.onTokenChanged();
+      if (revision === this.revision) await this.publish();
+    } catch (error) { if (revision === this.revision) await this.publish(error); }
   }
 
   async deferPush(): Promise<void> {

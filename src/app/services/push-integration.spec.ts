@@ -20,7 +20,7 @@ describe('push integration', () => {
     const dismissed = new Promise<{ role?: string }>(resolve => { dismiss = resolve; });
     const alert = { create: jasmine.createSpy('create').and.resolveTo({ present: async () => undefined, onDidDismiss: () => dismissed }) };
     const service = new NotificationsService(settingsService as any, eventsService as any, local as any, push as any, storage as any, alert as any);
-    return { service, settingsService, local, push, alert, saved, dismiss };
+    return { service, settingsService, eventsService, local, push, alert, saved, storage, dismiss };
   };
 
   it('does not call native plugins or display the consent dialog in the browser', async () => {
@@ -218,6 +218,109 @@ describe('push integration', () => {
     expect(push.unsubscribe).toHaveBeenCalled();
     expect(service.status$.value).toEqual(jasmine.objectContaining({ mode: 'PUSH', sync: 'PENDING' }));
     expect(local.resume).not.toHaveBeenCalled();
+    release();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(service.status$.value).toEqual(jasmine.objectContaining({ mode: 'PUSH', sync: 'READY' }));
+  });
+
+  for (const source of ['settings', 'events']) {
+    it(`reconciles a LOCAL ${source} change while stored state is loading`, async () => {
+      const { service, settingsService, eventsService, local, push, alert, saved, storage } = make();
+      (service as any).isNative = true;
+      saved.set('pushNotificationState', {
+        version: 1, mode: 'LOCAL', promptSeen: true, consent: false,
+        confirmedTopics: [], cleanupTopics: [],
+      });
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const originalGet = storage.get;
+      storage.get = async (key: string) => { await gate; return originalGet(key); };
+      const initializing = service.initialize();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (source === 'settings') settingsService.updatedSettings.next(settings);
+      else eventsService.events.next([]);
+      release();
+      await initializing;
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(local.refresh).toHaveBeenCalledTimes(1);
+      expect(local.cancelPending).not.toHaveBeenCalled();
+      expect(push.permissions).not.toHaveBeenCalled();
+      expect(alert.create).not.toHaveBeenCalled();
+    });
+  }
+
+  it('holds an early LOCAL change until the first-choice dialog is dismissed', async () => {
+    const { service, settingsService, local, alert, storage, dismiss } = make();
+    (service as any).isNative = true;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const originalGet = storage.get;
+    storage.get = async (key: string) => { await gate; return originalGet(key); };
+    const initializing = service.initialize();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    settingsService.updatedSettings.next(settings);
+    release();
+    await initializing;
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(alert.create).toHaveBeenCalledTimes(1);
+    expect(local.refresh).not.toHaveBeenCalled();
+    expect(local.cancelPending).not.toHaveBeenCalled();
+    dismiss({ role: 'defer' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(local.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries the latest settings once after a pending PUSH startup fails', async () => {
+    const { service, settingsService, push, alert, saved, storage, local } = make();
+    (service as any).isNative = true;
+    const school = { name: 'Scuola', notifications: true, canteen: { id: 1 } };
+    let current = { ...settings };
+    settingsService.getSettings = async () => current;
+    settingsService.getMyCanteens = async () => [school];
+    saved.set('pushNotificationState', {
+      version: 1, mode: 'PUSH', promptSeen: true, consent: true,
+      tokenKey: 'token', confirmedTopics: ['menu_v1_test_s1_h1200_d0'], cleanupTopics: [],
+    });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const originalGet = storage.get;
+    storage.get = async (key: string) => { await gate; return originalGet(key); };
+    let attempts = 0;
+    push.permissions.and.callFake(async () => {
+      if (++attempts === 1) throw new Error('offline');
+      return 'granted';
+    });
+    const initializing = service.initialize();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    current = { ...current, notificationsTimeMinute: 10 };
+    settingsService.updatedSettings.next(current);
+    release();
+    await initializing;
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(push.permissions).toHaveBeenCalledTimes(2);
+    expect(push.unsubscribe).toHaveBeenCalledOnceWith('menu_v1_test_s1_h1200_d0');
+    expect(push.subscribe).toHaveBeenCalledOnceWith('menu_v1_test_s1_h1210_d0');
+    expect(local.resume).not.toHaveBeenCalled();
+    expect(alert.create).not.toHaveBeenCalled();
+  });
+
+  it('shows PUSH pending while a rotated token awaits native subscription', async () => {
+    const { service, settingsService, push, saved } = make();
+    (service as any).isNative = true;
+    settingsService.getMyCanteens = async () => [{ name: 'Scuola', notifications: true, canteen: { id: 1 } }];
+    saved.set('pushNotificationState', {
+      version: 1, mode: 'PUSH', promptSeen: true, consent: true,
+      tokenKey: 'token', confirmedTopics: ['menu_v1_test_s1_h1200_d0'], cleanupTopics: [],
+    });
+    await service.initialize();
+    push.getTokenKey.and.resolveTo('rotated');
+    let release!: () => void;
+    push.subscribe.and.returnValue(new Promise<void>(resolve => { release = resolve; }));
+    const tokenChanged = push.listen.calls.mostRecent().args[0];
+    tokenChanged();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(push.subscribe).toHaveBeenCalled();
+    expect(service.status$.value).toEqual(jasmine.objectContaining({ mode: 'PUSH', sync: 'PENDING' }));
     release();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(service.status$.value).toEqual(jasmine.objectContaining({ mode: 'PUSH', sync: 'READY' }));

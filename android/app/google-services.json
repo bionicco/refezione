@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "734244591106",
+    "project_id": "refezione-6b839",
+    "storage_bucket": "refezione-6b839.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:734244591106:android:3ef4ec922813a4d1f0b91b",
+        "android_client_info": {
+          "package_name": "it.bionicco.refezione"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCX3Sv5zpZLRKljN1BjqnWdQUHDcPMAgYg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

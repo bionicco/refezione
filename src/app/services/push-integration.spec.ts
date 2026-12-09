@@ -4,9 +4,10 @@ import { NotificationsService } from './notifications.service';
 describe('push integration', () => {
   const settings = { notifications: true, notificationsDay: 0, notificationsTimeHour: 12, notificationsTimeMinute: 0 };
   const make = () => {
-    const saved = new Map<string, any>();
+    const saved = new Map<string, any>([['halfHourPromptSeen', true]]);
     const settingsService = { ready: Promise.resolve(), updatedSettings: new Subject<any>(), updatedCanteens: new Subject<any>(),
-      getSettings: async () => settings, getMyCanteens: async (): Promise<any[]> => [] };
+      getSettings: async () => settings, getMyCanteens: async (): Promise<any[]> => [],
+      updateSettings: jasmine.createSpy('updateSettings').and.resolveTo() };
     const eventsService = { events: new Subject<any>() };
     const local = { refresh: jasmine.createSpy('refresh').and.resolveTo(), prepareRestore: jasmine.createSpy('prepareRestore'),
       cancelPending: jasmine.createSpy('cancelPending').and.resolveTo(), pause: jasmine.createSpy('pause'), resume: jasmine.createSpy('resume'),
@@ -30,6 +31,77 @@ describe('push integration', () => {
     expect(push.permissions).not.toHaveBeenCalled();
     expect(push.listen).not.toHaveBeenCalled();
     expect(alert.create).not.toHaveBeenCalled();
+  });
+
+  it('keeps a legacy time and local alarms on dismissal, then saves only after explicit confirmation', async () => {
+    const { service, settingsService, local, push, alert, saved, dismiss } = make();
+    (service as any).isNative = true;
+    saved.delete('halfHourPromptSeen');
+    const legacy = { ...settings, notificationsTimeMinute: 50, notificationsDay: 1 };
+    let current = legacy;
+    settingsService.getSettings = async () => current;
+    settingsService.updateSettings = jasmine.createSpy('updateSettings').and.callFake(async (next: typeof legacy) => {
+      current = next;
+      settingsService.updatedSettings.next(next);
+    });
+    saved.set('pushNotificationState', { mode: 'LOCAL', promptSeen: true, consent: false, confirmedTopics: [], cleanupTopics: [] });
+    const first = service.initialize();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(push.listen).toHaveBeenCalled();
+    expect(alert.create).toHaveBeenCalledTimes(1);
+    expect(alert.create.calls.mostRecent().args[0].message).toContain('13:00');
+    expect(current).toEqual(legacy);
+    dismiss({ role: 'backdrop' });
+    await first;
+    expect(settingsService.updateSettings).not.toHaveBeenCalled();
+    expect(local.cancelPending).not.toHaveBeenCalled();
+    expect(current).toEqual(legacy);
+    await service.retry();
+    expect(alert.create).toHaveBeenCalledTimes(1);
+    await service.activatePush();
+    expect(push.requestPermissions).not.toHaveBeenCalled();
+    expect(local.cancelPending).not.toHaveBeenCalled();
+    expect(service.status$.value.mode).toBe('LOCAL');
+    expect(service.status$.value.message).toContain(':00 o :30');
+  });
+
+  it('confirms the next midnight without changing a concurrent day setting', async () => {
+    const { service, settingsService, alert, saved, dismiss } = make();
+    (service as any).isNative = true;
+    saved.delete('halfHourPromptSeen');
+    let current = { ...settings, notificationsTimeHour: 23, notificationsTimeMinute: 50 };
+    settingsService.getSettings = async () => current;
+    settingsService.updateSettings.and.callFake(async (next: typeof current) => {
+      current = next;
+      settingsService.updatedSettings.next(next);
+    });
+    saved.set('pushNotificationState', { mode: 'LOCAL', promptSeen: true, consent: false, confirmedTopics: [], cleanupTopics: [] });
+    const startup = service.initialize();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(alert.create.calls.mostRecent().args[0].message).toContain('00:00 (mezzanotte del giorno seguente)');
+    current = { ...current, notificationsDay: 1 };
+    dismiss({ role: 'confirm' });
+    await startup;
+    expect(current).toEqual({ notifications: true, notificationsDay: 1, notificationsTimeHour: 0, notificationsTimeMinute: 0 });
+    expect(saved.get('halfHourPromptSeen')).toBeTrue();
+  });
+
+  it('does not replace a newer time when the original settings object changes during the prompt', async () => {
+    const { service, settingsService, saved, dismiss } = make();
+    (service as any).isNative = true;
+    saved.delete('halfHourPromptSeen');
+    const current = { ...settings, notificationsTimeMinute: 20 };
+    settingsService.getSettings = async () => current;
+    saved.set('pushNotificationState', { mode: 'LOCAL', promptSeen: true, consent: false, confirmedTopics: [], cleanupTopics: [] });
+    const startup = service.initialize();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    current.notificationsTimeHour = 13;
+    current.notificationsTimeMinute = 0;
+    dismiss({ role: 'confirm' });
+    await startup;
+    expect(settingsService.updateSettings).not.toHaveBeenCalled();
+    expect(current.notificationsTimeHour).toBe(13);
+    expect(current.notificationsTimeMinute).toBe(0);
   });
 
   it('initializes once and deferring leaves local scheduling active', async () => {

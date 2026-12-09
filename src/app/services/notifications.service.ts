@@ -5,6 +5,7 @@ import { AlertController } from '@ionic/angular';
 import { BehaviorSubject } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { NotificationCoordinator } from '../notifications/notification-coordinator';
+import { isHalfHour, nearestHalfHour } from '../notifications/half-hour';
 import { INITIAL_NOTIFICATION_STATE, NotificationMode, NotificationPreferences, NotificationState } from '../notifications/notification-state';
 import { EventsService } from './events.service';
 import { FirebaseMessagingService } from './firebase-messaging.service';
@@ -12,6 +13,7 @@ import { LocalNotificationsService } from './local-notifications.service';
 import { SettingsService } from './settings.service';
 
 const STATE_KEY = 'pushNotificationState';
+const HALF_HOUR_PROMPT_KEY = 'halfHourPromptSeen';
 type Sync = 'READY' | 'PENDING' | 'DENIED' | 'ERROR';
 
 @Injectable({ providedIn: 'root' })
@@ -58,7 +60,7 @@ export class NotificationsService {
       this.status$.next({ mode: persisted.mode, sync: 'PENDING' });
     }
     const coordinator = new NotificationCoordinator({
-      environment: environment.production ? 'prod' : 'test', isNative: this.isNative,
+      environment: environment.pushEnvironment, isNative: this.isNative,
       state: {
         load: async () => persisted || null,
         save: async (state: NotificationState) => { await this.storage.set(STATE_KEY, state); },
@@ -75,7 +77,37 @@ export class NotificationsService {
     await this.publish();
     this.consentDialogPending = !coordinator.state.promptSeen && coordinator.state.mode === 'LOCAL';
     await this.ensurePushListeners();
+    await this.offerHalfHourTime();
+    if (!isHalfHour((await this.settings.getSettings()).notificationsTimeMinute)) this.consentDialogPending = false;
     if (this.consentDialogPending) await this.showConsent();
+  }
+
+  private async offerHalfHourTime(): Promise<void> {
+    const previous = { ...await this.settings.getSettings() };
+    if (isHalfHour(previous.notificationsTimeMinute) || await this.storage.get(HALF_HOUR_PROMPT_KEY)) return;
+    const proposed = nearestHalfHour(previous.notificationsTimeHour, previous.notificationsTimeMinute);
+    const time = (hour: number, minute: number) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+    const nextDay = proposed.nextDay ? ' (mezzanotte del giorno seguente)' : '';
+    const alert = await this.alerts.create({
+      header: 'Nuovo orario delle notifiche',
+      message: `Il tuo orario attuale è ${time(previous.notificationsTimeHour, previous.notificationsTimeMinute)}. Le notifiche push ora usano intervalli di mezz’ora: proponiamo ${time(proposed.hour, proposed.minute)}${nextDay}. La scelta «Giorno stesso» o «Giorno successivo» resta invariata. Puoi scegliere un altro orario nelle impostazioni.`,
+      backdropDismiss: true,
+      buttons: [
+        { text: 'Non ora', role: 'defer' },
+        { text: `Conferma ${time(proposed.hour, proposed.minute)}`, role: 'confirm' },
+      ],
+    });
+    const dismissed = alert.onDidDismiss();
+    await alert.present();
+    const { role } = await dismissed;
+    if (role === 'confirm') {
+      const current = await this.settings.getSettings();
+      if (current.notificationsTimeHour === previous.notificationsTimeHour &&
+          current.notificationsTimeMinute === previous.notificationsTimeMinute) {
+        await this.settings.updateSettings({ ...current, notificationsTimeHour: proposed.hour, notificationsTimeMinute: proposed.minute });
+      }
+    }
+    await this.storage.set(HALF_HOUR_PROMPT_KEY, true);
   }
 
   private observeChanges(): void {
@@ -160,6 +192,10 @@ export class NotificationsService {
   async activatePush(): Promise<void> {
     await this.initialize();
     if (!this.coordinator) return;
+    if (!isHalfHour((await this.settings.getSettings()).notificationsTimeMinute)) {
+      await this.publish(new Error('Scegli un orario a :00 o :30 nelle impostazioni prima di attivare le push.'));
+      return;
+    }
     this.status$.next({ mode: 'LOCAL', sync: 'PENDING', message: 'Attivazione in corso' });
     try {
       if (!await this.push.isConfigured()) throw new Error('Firebase non configurato su questa installazione');

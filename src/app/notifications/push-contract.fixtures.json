@@ -1,6 +1,7 @@
 {
   "topics": [
     { "channel": { "environment": "prod", "schoolId": 1, "hhmm": "1230", "referenceOffset": 1 }, "topic": "menu_v1_prod_s1_h1230_d1" },
+    { "channel": { "environment": "test", "schoolId": 27, "hhmm": "0000", "referenceOffset": 0 }, "topic": "menu_v1_test_s27_h0000_d0" },
     { "channel": { "environment": "test", "schoolId": 27, "hhmm": "0010", "referenceOffset": 0 }, "topic": "menu_v1_test_s27_h0010_d0" }
   ],
   "invalidChannels": [

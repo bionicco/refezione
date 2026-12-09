@@ -55,21 +55,12 @@
           </ion-toggle>
         </ion-item>
         <ion-item [disabled]="!settings.notifications">
-          <!-- <ion-label>Orario di ricezione</ion-label> -->
-          <!-- <ion-datetime-button class="notification-datetime" [ngModel]="settings.notificationsTime"
-            (ngModelChange)="changeTime($event)" name="dateTime" ngDefaultControl
-            datetime="datetime"></ion-datetime-button> -->
-
-          <ion-select label="Orario di ricezione" [value]="settings.notificationsTimeHour"
-            (ionChange)="changeTimeHours($event)">
-            <ion-select-option *ngFor="let hour of hours" [value]="hour">{{hour | number : '2.0-0'}}</ion-select-option>
-          </ion-select>&nbsp;:&nbsp;
-          <ion-select [value]="settings.notificationsTimeMinute" (ionChange)="changeTimeMinutes($event)"
-            class="settings-time-select2">
-            <ion-select-option *ngFor="let minute of minutes" [value]="minute">{{minute | number :
-              '2.0-0'}}</ion-select-option>
+          <ion-select label="Orario di ricezione" [value]="selectedTime" (ionChange)="changeTime($event)">
+            <ion-select-option *ngIf="hasLegacyTime" [value]="selectedTime">{{formatTime(selectedTime)}} (orario precedente)</ion-select-option>
+            <ion-select-option *ngFor="let time of times" [value]="time">{{formatTime(time)}}</ion-select-option>
           </ion-select>
         </ion-item>
+        <ion-note *ngIf="hasLegacyTime" color="medium">Orario attuale: {{formatTime(selectedTime)}}. Scegli un orario a :00 o :30 per le notifiche push.</ion-note>
         <ion-item [disabled]="!settings.notifications">
           <ion-select label="Riferite a " [value]="settings.notificationsDay"
             (ionChange)="changeNotificationDay($event)" placeholder="Giorno stesso">
@@ -83,9 +74,10 @@
         <ion-note *ngIf="isAndroid && status.mode === 'LOCAL' && status.sync !== 'DENIED'">Notifiche locali attive.</ion-note>
         <ion-note *ngIf="isAndroid && status.mode === 'LOCAL' && status.sync === 'DENIED'">Notifiche locali disattivate nelle impostazioni Android.</ion-note>
         <ion-note *ngIf="isAndroid && status.mode === 'PUSH' && status.sync === 'READY'">Notifiche push attive.</ion-note>
+        <ion-note *ngIf="isAndroid && hasLegacyTime && status.mode === 'PUSH'" color="warning">Per continuare a ricevere le push dopo il passaggio, scegli un orario a :00 o :30.</ion-note>
         <ion-note *ngIf="isAndroid && status.mode !== 'LOCAL' && status.sync !== 'READY'">Aggiornamento push in attesa: le vecchie iscrizioni potrebbero restare attive fino alla sincronizzazione.</ion-note>
         <ion-note *ngIf="isAndroid && status.message" style="display: block">{{status.message}}</ion-note>
-        <ion-button *ngIf="isAndroid && status.mode === 'LOCAL'" expand="block" (click)="activatePush()">Passa alle push</ion-button>
+        <ion-button *ngIf="isAndroid && status.mode === 'LOCAL'" expand="block" [disabled]="hasLegacyTime" (click)="activatePush()">Passa alle push</ion-button>
       </ng-container>
     </ion-card-content>
   </ion-card>

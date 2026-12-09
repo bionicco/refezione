@@ -1,5 +1,7 @@
 # Risultati P8 — capacità Firestore (simulazione locale)
 
+Questa pagina registra le prove storiche a 10 minuti. Per la cadenza attuale di 30 minuti vedere i [risultati del 9 dicembre](../operations/2026-12-03-push-release-handoff.md#stima-a-30-minuti).
+
 Sezione prodotta dalla simulazione accelerata locale di P8. Non contiene prove con servizi reali (FCM, Calendar, Firestore di produzione, dispositivi): quelle restano da fare. Backend: `refezione-be` branch `feat/push-notifications`, base `568d95b`; lo script e il comando npm sono nel commit backend `test: simulate push capacity on the Firestore emulator`. La stima da confrontare è [push-capacity.md](push-capacity.md) (P3).
 
 ## Metodo

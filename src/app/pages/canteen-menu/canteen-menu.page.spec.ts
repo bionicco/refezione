@@ -1,5 +1,6 @@
 import { addDays, format } from 'date-fns';
-import { BehaviorSubject, of, Subject } from 'rxjs';
+import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
+import { LocalCanteen } from 'src/app/models/canteen';
 import { CanteenMenuPage } from './canteen-menu.page';
 
 describe('CanteenMenuPage deep link', () => {
@@ -17,8 +18,9 @@ describe('CanteenMenuPage deep link', () => {
       getCanteens: async () => of([{ id: 1, name: 'Uno' }, { id: 2, name: 'Due' }]),
       getEvents: jasmine.createSpy('getEvents').and.callFake(() => of(groups)),
     };
-    const page = new CanteenMenuPage(events as any, { setLocale: () => undefined } as any, { queryParams: query } as any, host as any);
-    return { page, query, events, host, scroll };
+    const settings = { getCanteen: jasmine.createSpy('getCanteen') };
+    const page = new CanteenMenuPage(events as any, { setLocale: () => undefined } as any, { queryParams: query } as any, host as any, settings as any);
+    return { page, query, events, host, scroll, settings };
   };
 
   it('loads the requested school and highlights the notified date', async () => {
@@ -31,6 +33,39 @@ describe('CanteenMenuPage deep link', () => {
     expect(page.isHighlighted(today)).toBeFalse();
     expect(page.notice).toBeUndefined();
     expect(scroll).toHaveBeenCalled();
+  });
+
+  it('opens the notified menu from cache when the school catalog is unavailable', async () => {
+    const saved: LocalCanteen = {
+      name: 'Preferita',
+      notifications: true,
+      canteen: {
+        id: 2,
+        name: 'Due',
+        calendarId: 'calendar-two',
+        description: '',
+        city: 'Pisa',
+        province: 'PI',
+        separator: ',',
+        reference: { name: 'Comune' },
+      },
+    };
+    const cached = group(tomorrow);
+    const { page, events, settings } = make({ id: '2', menuDate: iso(tomorrow), kind: 'MENU' });
+    events.getCanteens = async () => throwError(() => new Error('Offline'));
+    settings.getCanteen.and.resolveTo(saved);
+    events.getEvents.and.callFake(([local]: LocalCanteen[]) =>
+      of(local.canteen.id === 2 ? [cached] : []));
+
+    await page.ngOnInit();
+    await flush();
+
+    expect(settings.getCanteen).toHaveBeenCalledOnceWith(2);
+    expect(page.canteen).toEqual(saved.canteen);
+    expect(page.eventGroupsFuture).toEqual([cached]);
+    expect(page.isHighlighted(cached.date)).toBeTrue();
+    expect(page.notice).toBeUndefined();
+    expect(page.loading).toBeFalse();
   });
 
   it('explains a date missing from the data without throwing', async () => {

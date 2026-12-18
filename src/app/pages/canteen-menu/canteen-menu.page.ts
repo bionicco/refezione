@@ -2,6 +2,7 @@
 import { DateFnsConfigurationService } from 'ngx-date-fns';
 import { LocalCanteen, RemoteCanteen } from 'src/app/models/canteen';
 import { EventsService } from 'src/app/services/events.service';
+import { SettingsService } from 'src/app/services/settings.service';
 
 import { Component, ElementRef, OnInit, ViewChild } from '@angular/core';
 import { isRealDate } from 'src/app/notifications/notification-presentation';
@@ -60,7 +61,8 @@ export class CanteenMenuPage implements OnInit {
     private eventsService: EventsService,
     public config: DateFnsConfigurationService,
     public activatedRoute: ActivatedRoute,
-    private host: ElementRef<HTMLElement>
+    private host: ElementRef<HTMLElement>,
+    private settingsService: SettingsService
   ) {
 
     this.config.setLocale(it);
@@ -75,7 +77,7 @@ export class CanteenMenuPage implements OnInit {
       const sequence = ++this.loadSequence;
       const stale = () => sequence !== this.loadSequence;
       this.loading = true;
-      this.canteenId = params['id'];
+      this.canteenId = Number(params['id']);
       this.highlightDate = isRealDate(params['menuDate']) ? params['menuDate'] : undefined;
       const kind = params['kind'] === 'NO_FUTURE_MENU' ? params['kind'] : undefined;
       this.notice = undefined;
@@ -83,9 +85,10 @@ export class CanteenMenuPage implements OnInit {
       this.eventGroupsPast = [];
       this.eventGroupsFuture = [];
       try {
-        await this.loadCanteen(this.canteenId);
+        const canteen = await this.loadCanteen(this.canteenId);
         if (stale()) return;
-        if (!this.canteen) {
+        this.canteen = canteen;
+        if (!canteen) {
           this.notice = 'Mensa non trovata.';
         } else {
           await this.loadEvents(stale);
@@ -106,10 +109,14 @@ export class CanteenMenuPage implements OnInit {
 
   }
 
-  async loadCanteen(canteenId: number) {
-    const data = await lastValueFrom((await this.eventsService.getCanteens()));
-    if (data) {
-      this.canteen = data.find((x) => x.id == this.canteenId);
+  private async loadCanteen(canteenId: number): Promise<RemoteCanteen | undefined> {
+    try {
+      const data = await lastValueFrom(await this.eventsService.getCanteens());
+      return data?.find(canteen => canteen.id === canteenId);
+    } catch (error) {
+      const saved = await this.settingsService.getCanteen(canteenId);
+      if (!saved) throw error;
+      return saved.canteen;
     }
   }
 

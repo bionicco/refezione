@@ -9,9 +9,8 @@ const config: CapacitorConfig = {
   },
   plugins: {
     LocalNotifications: {
-      // Legacy default for alerts already pending; new ones set ic_stat_school_menu themselves.
-      smallIcon: "notification",
-      iconColor: "#0fa3b1",
+      smallIcon: "ic_stat_school_menu",
+      iconColor: "#963D38",
       sound: "bubble.wav",
     },
     SplashScreen: {
@@ -19,7 +18,7 @@ const config: CapacitorConfig = {
       "launchAutoHide": true,
       "androidScaleType": "CENTER_CROP",
       "splashImmersive": true,
-      "backgroundColor": "#eae0d5"
+      "backgroundColor": "#F5DFC6"
     }
   }
 };

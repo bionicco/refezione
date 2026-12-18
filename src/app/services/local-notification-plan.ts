@@ -4,9 +4,8 @@ import { CalendarEventGroup } from '../models/event';
 import { Settings } from '../models/settings';
 
 const sound = 'android.resource://it.bionicco.refezione/raw/bubble.wav';
-// New alerts carry the dedicated icon; already-pending ones keep the legacy
-// "notification" icon from capacitor.config.ts until they fire.
-const look = { smallIcon: 'ic_stat_school_menu', iconColor: '#0fa3b1' };
+// Keep scheduled notifications aligned with the Capacitor plugin default.
+const look = { smallIcon: 'ic_stat_school_menu', iconColor: '#963D38' };
 
 export function buildLocalNotificationPlan(settings: Settings, events: CalendarEventGroup[], now: Date): LocalNotificationSchema[] {
   if (!settings.notifications) return [];

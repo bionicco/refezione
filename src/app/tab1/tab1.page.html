@@ -6,7 +6,7 @@
   </ion-toolbar>
 </ion-header>
 
-<ion-content [fullscreen]="true" color="light">
+<ion-content [fullscreen]="true">
   <ion-header collapse="condense">
     <ion-toolbar>
       <ion-title size="large">Menu</ion-title>
@@ -27,15 +27,15 @@
     <ng-template #eventGroupTemplate let-eventGroup="data">
       <ion-card class="main-card">
         <ion-card-header
-          [ngStyle]="{'background-color': eventGroup.events.length === 1 ? eventGroup.events[0].canteen.color : '#88d7df68'}">
+          [style.background-color]="eventGroup.events.length === 1 ? eventGroup.events[0].canteen.color : null">
           <ion-card-title class="menu-card-title">
             <ion-icon class="date-ellipse" name="ellipse" color="primary" size="small"
               *ngIf="isToday(eventGroup.date)"></ion-icon>
             <span
-              [ngClass]="{'date-name':eventGroup.events.length > 1, 'date-name-single':eventGroup.events.length === 1}">{{eventGroup.date
+              class="date-name">{{eventGroup.date
               | dfnsFormat : 'dd/MM/yy EEEE'}}</span>
             <span
-              [ngClass]="{'date-sub':eventGroup.events.length > 1, 'date-sub-single':eventGroup.events.length === 1}">{{eventGroup.date
+              class="date-sub">{{eventGroup.date
               | myDate}}</span>
           </ion-card-title>
         </ion-card-header>
@@ -43,7 +43,7 @@
         <ion-card-content>
           <ng-container *ngIf="eventGroup.events.length > 1">
             <ion-card *ngFor="let event of eventGroup.events">
-              <ion-card-header style="background-color: {{event.canteen.color}}">
+              <ion-card-header [style.background-color]="event.canteen.color">
                 <ion-card-subtitle class="menu-card-subtitle">{{event.canteen.name}}</ion-card-subtitle>
               </ion-card-header>
               <ion-card-content>

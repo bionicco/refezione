@@ -93,3 +93,12 @@ button.alert-button.alert-button-confirm {
 .push-alert .alert-message {
     white-space: pre-line;
 }
+
+.push-alert .alert-head::before {
+    content: '';
+    display: block;
+    width: 44px;
+    height: 44px;
+    margin: 0 auto 12px;
+    background: url('./assets/icon/favicon.png') center / contain no-repeat;
+}

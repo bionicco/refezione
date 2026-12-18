@@ -1,20 +1,19 @@
+ion-card-header {
+    background-color: #D9A5A2;
+}
+
+ion-card-title,
+ion-card-subtitle {
+    color: #562522;
+}
+
 .date-name {
     font-weight: 600;
 }
 
-.date-name-single {
-    font-weight: 600;
-    color: #fff;
-}
-
 .date-sub {
     font-size: 0.9rem;
-    color: #999;
-}
-
-.date-sub-single {
-    font-size: 0.9rem;
-    color: #ddd;
+    color: var(--app-text-muted);
 }
 
 .date-ellipse {
@@ -37,6 +36,5 @@ ion-spinner {
 
 .menu-card-subtitle {
     padding-left: 18px;
-    color: #fff;
     font-weight: 700;
 }

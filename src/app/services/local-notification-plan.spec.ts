@@ -44,7 +44,7 @@ describe('buildLocalNotificationPlan', () => {
     plan.forEach(item => {
       expect(`${item.title}${item.body}${item.largeBody}`).not.toContain('*');
       expect(item.smallIcon).toBe('ic_stat_school_menu');
-      expect(item.iconColor).toBe('#0fa3b1');
+      expect(item.iconColor).toBe('#963D38');
       expect(item.sound).toBe('android.resource://it.bionicco.refezione/raw/bubble.wav');
     });
     expect(plan.map(item => item.id)).toEqual([1, 3]);

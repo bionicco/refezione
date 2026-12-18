@@ -21,6 +21,12 @@
     }
 }
 
+ion-list {
+    border: 1px solid rgba(var(--ion-text-color-rgb), 0.2);
+    border-radius: 12px;
+    padding: 8px 4px;
+}
+
 .detail-note {
     margin: 20px 0;
     display: block;

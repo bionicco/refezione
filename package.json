@@ -1,17 +1,23 @@
 {
   "name": "refezione-scolastica",
-  "version": "1.1.1",
+  "version": "1.2.6",
   "author": "Ionic Framework",
   "homepage": "https://ionicframework.com/",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
+    "version:check": "node scripts/release-version.mjs check",
+    "version:sync": "node scripts/release-version.mjs sync",
+    "release:prepare": "node scripts/release-version.mjs prepare",
+    "prebuild": "npm run version:check",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "lint": "ng lint",
-    "android": "ionic build --production release && npx cap sync android && npx cap open android",
-    "android-debug": "ionic build --configuration development && npx cap sync android && npx cap open android"
+    "ionic:build:before": "npm run version:check",
+    "capacitor:sync:before": "npm run version:check",
+    "android": "npm run build -- --configuration=production && npx cap sync android && npx cap open android",
+    "android-debug": "npm run build -- --configuration=development && npx cap sync android && npx cap open android"
   },
   "private": true,
   "engines": {

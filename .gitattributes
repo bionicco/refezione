@@ -1,0 +1,3 @@
+/run.sh text eol=lf
+/scripts/check-ios-release.sh text eol=lf
+/release.json text eol=lf

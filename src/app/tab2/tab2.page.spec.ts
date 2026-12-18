@@ -1,3 +1,8 @@
+import { fakeAsync, flushMicrotasks } from '@angular/core/testing';
+import { Capacitor } from '@capacitor/core';
+import { AppInfo } from '@capacitor/app';
+import { AppWeb } from '@capacitor/app/dist/esm/web';
+import release from '../../../release.json';
 import { Tab2Page } from './tab2.page';
 import { Subject } from 'rxjs';
 
@@ -27,4 +32,64 @@ describe('notification time settings', () => {
     expect(saved).toEqual([{ notifications: true, notificationsDay: 1, notificationsTimeHour: 12, notificationsTimeMinute: 30 }]);
     page.ngOnDestroy();
   });
+});
+
+describe('settings app version', () => {
+  const settings = { notifications: true, notificationsDay: 0, notificationsTimeHour: 12, notificationsTimeMinute: 0 };
+  const nativeInfo: AppInfo = { name: 'Refezione', id: 'test.app', build: '52', version: '2.3.4' };
+  let page: Tab2Page;
+  let getInfo: jasmine.Spy;
+  let isNativePlatform: jasmine.Spy;
+
+  beforeEach(() => {
+    isNativePlatform = spyOn(Capacitor, 'isNativePlatform').and.returnValue(false);
+    getInfo = spyOn(AppWeb.prototype, 'getInfo');
+    page = new Tab2Page({
+      getMyCanteens: async () => [],
+      getSettings: async () => settings,
+      updatedSettings: new Subject(),
+      updatedCanteens: new Subject(),
+    } as any, {} as any);
+  });
+
+  afterEach(() => page.ngOnDestroy());
+
+  it('uses the release version on the web without calling the native bridge', async () => {
+    await page.ngOnInit();
+    expect(page.version).toBe(release.version);
+    expect(getInfo).not.toHaveBeenCalled();
+  });
+
+  it('loads settings while the native version is pending, then uses the installed app version', fakeAsync(() => {
+    isNativePlatform.and.returnValue(true);
+    let resolveInfo!: (info: AppInfo) => void;
+    getInfo.and.returnValue(new Promise<AppInfo>(resolve => { resolveInfo = resolve; }));
+
+    void page.ngOnInit();
+    flushMicrotasks();
+    expect(page.settings).toEqual(settings);
+    expect(page.version).toBeUndefined();
+
+    resolveInfo(nativeInfo);
+    flushMicrotasks();
+    expect(page.version).toBe(nativeInfo.version);
+  }));
+
+  it('marks the native version unavailable when the bridge returns no version', fakeAsync(() => {
+    isNativePlatform.and.returnValue(true);
+    getInfo.and.resolveTo({ ...nativeInfo, version: ' ' });
+
+    void page.ngOnInit();
+    flushMicrotasks();
+    expect(page.version).toBeNull();
+  }));
+
+  it('marks the native version unavailable when the bridge fails', fakeAsync(() => {
+    isNativePlatform.and.returnValue(true);
+    getInfo.and.rejectWith(new Error('Bridge unavailable'));
+
+    void page.ngOnInit();
+    flushMicrotasks();
+    expect(page.version).toBeNull();
+  }));
 });

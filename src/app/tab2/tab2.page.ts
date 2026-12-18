@@ -3,8 +3,9 @@ import { Subscription } from 'rxjs';
 import { LocalCanteen } from '../models/canteen';
 import { SettingsService } from '../services/settings.service';
 import { Settings } from '../models/settings';
-import { version } from 'src/assets/version';
 import { Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
+import release from '../../../release.json';
 import { NotificationsService } from '../services/notifications.service';
 import { isHalfHour } from '../notifications/half-hour';
 
@@ -33,7 +34,7 @@ export class Tab2Page implements OnInit, OnDestroy {
 
   myCanteens: LocalCanteen[] = [];
 
-  version = version;
+  version: string | null | undefined;
   readonly isAndroid = Capacitor.getPlatform() === 'android';
   private readonly subscriptions = new Subscription();
 
@@ -45,6 +46,15 @@ export class Tab2Page implements OnInit, OnDestroy {
   }
 
   async ngOnInit() {
+    if (Capacitor.isNativePlatform()) {
+      void App.getInfo().then(({ version }) => {
+        this.version = version?.trim() || null;
+      }).catch(() => {
+        this.version = null;
+      });
+    } else {
+      this.version = release.version;
+    }
     this.settingsService.getMyCanteens().then((data) => {
       this.myCanteens = data;
     });

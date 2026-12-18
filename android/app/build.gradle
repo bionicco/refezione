@@ -1,4 +1,10 @@
+import groovy.json.JsonSlurper
+
 apply plugin: 'com.android.application'
+
+def releaseMetadataFile = rootProject.file('../release.json')
+def releaseMetadata = new JsonSlurper().parse(releaseMetadataFile)
+def packagedReleaseMetadataFile = file('src/main/assets/public/release.json')
 
 android {
     namespace = "it.bionicco.refezione"
@@ -7,8 +13,8 @@ android {
         applicationId = "it.bionicco.refezione"
         minSdk = rootProject.ext.minSdkVersion
         targetSdk = rootProject.ext.targetSdkVersion
-        versionCode = 7
-        versionName = "1.2.1"
+        versionCode = releaseMetadata.build as int
+        versionName = releaseMetadata.version
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,6 +28,24 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+}
+
+def checkReleaseWebAssets = tasks.register('checkReleaseWebAssets') {
+    inputs.files(releaseMetadataFile, packagedReleaseMetadataFile)
+
+    doLast {
+        if (!packagedReleaseMetadataFile.isFile() ||
+                !Arrays.equals(releaseMetadataFile.bytes, packagedReleaseMetadataFile.bytes)) {
+            throw new GradleException(
+                'Android release assets are missing or differ from release.json. ' +
+                'Run npm run build && npx cap sync android from the repository root, then rebuild.'
+            )
+        }
+    }
+}
+
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    dependsOn(checkReleaseWebAssets)
 }
 
 repositories {

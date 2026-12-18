@@ -6,7 +6,7 @@
   </ion-toolbar>
 </ion-header>
 
-<ion-content [fullscreen]="true" color="light">
+<ion-content [fullscreen]="true">
   <ion-header collapse="condense">
     <ion-toolbar>
       <ion-title size="large">Configurazione</ion-title>
@@ -103,8 +103,8 @@
           </ion-button>
         </a>
       </ion-label>
-      <ion-note class="text-center" color="medium">
-        <small>versione {{version.mayor}}.{{version.minor}}.{{version.build}}</small>
+      <ion-note *ngIf="version !== undefined" class="text-center" color="medium">
+        <small>{{ version ? 'versione ' + version : 'Versione non disponibile' }}</small>
       </ion-note>
     </ion-card-content>
   </ion-card>

@@ -63,7 +63,7 @@ export class NotificationPresenter {
       cssClass: 'push-alert',
       buttons: [
         { text: 'Chiudi', role: 'cancel' },
-        { text: 'Apri il menu', handler: () => this.openPush(valid) },
+        { text: 'Apri', handler: () => this.openPush(valid) },
       ],
     });
     await alert.present();

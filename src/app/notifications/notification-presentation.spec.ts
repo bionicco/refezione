@@ -113,7 +113,7 @@ describe('NotificationPresenter', () => {
       expect(options.header).toBe('Menu S2');
       expect(options.message).toBe('Menu del 27 ottobre 2026\nPasta');
       expect(options.cssClass).toBe('push-alert');
-      await options.buttons.find((button: any) => button.role !== 'cancel').handler();
+      await options.buttons.find((button: any) => button.text === 'Apri').handler();
       expect(router.navigate).toHaveBeenCalledOnceWith(['/canteen-menu'], { queryParams: { id: '2', menuDate: '2026-10-27', kind: 'MENU' } });
     });
 

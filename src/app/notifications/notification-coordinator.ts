@@ -66,6 +66,14 @@ export class NotificationCoordinator {
     });
   }
 
+  remindPush(): Promise<void> {
+    return this.enqueue(async () => {
+      this.requireStarted();
+      if (this.current.mode !== 'LOCAL') return;
+      await this.save({ ...this.current, promptSeen: false, consent: false });
+    });
+  }
+
   activatePush(): Promise<void> {
     return this.enqueue(async () => {
       this.requireStarted();

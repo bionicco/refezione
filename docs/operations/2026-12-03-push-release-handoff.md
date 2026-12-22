@@ -77,3 +77,72 @@ Nello scenario FCM indisponibile, le 1.150 scritture sono il 5,75% della quota g
 La build Angular `production,push-test` e la build Gradle `:app:bundleRelease` sono passate. L’[AAB locale non firmato](../../.superpowers/sdd/refezione-native-qa-2026-12-09/refezione-push-test-unsigned.aab) contiene il bundle `test` e la pagina impostazioni verificati tramite hash. Il `versionCode` locale è 7. Prima del caricamento su Test interno occorrono un codice superiore a quello pubblicato e la firma di distribuzione. ADB non rileva dispositivi collegati.
 
 Sequenza di collaudo: distribuire la build su Test interno e verificare aggiornamento e sincronizzazione dei tester. Preparare il Preview con il nuovo dispatch ed eseguire il dry-run. Dopo aver verificato durata e margine, impostare o attivare il job di test con `0,30 * * * *`. Chi era già in modalità push e rinvia l’aggiornamento dell’orario mantiene un topic precedente che il nuovo dispatch non serve. Verificare che tutti i tester interessati abbiano sincronizzato un orario a `:00` o `:30` prima del cambio del job.
+
+## Preview del 10 dicembre 2026
+
+- GitHub conferma `3943834` per l’app e `3fcc6ee` per il backend sui rispettivi branch `feat/push-notifications`. I branch pubblici sono ancora `8d37122` per il frontend e `4e75863` per il backend.
+- Vercel ha completato il deployment backend di collaudo di `3fcc6ee`. Catalogo e ID sconosciuto rispondono con status 200 e corpo identico tra Preview e produzione. Il dispatch di Preview risponde `401 unauthorized` a una richiesta senza bearer. [Deployment Preview](https://vercel.com/bioniccos-projects/refezione-be/FTsokT6HDaw4Xh8EoQ1ikwQqHGNn)
+
+## Dry-run del 17 dicembre 2026
+
+- Sul Preview di `3fcc6ee`, il POST autenticato con `{"dryRun":true}` eseguito dall’utente ha restituito `completed` in **7.966 ms HTTP**. `runId=172193cd-e535-4853-84e7-e6e05ba07c08`, `wouldSend=4`, `sent=0`, `skipped=0`, `retryable=0`, `unknown=0`, `failed=0`, `deferred=0`, `suspended=false`.
+- Il Runtime Log Vercel con lo stesso `runId` conferma `dryRun=true`, gli stessi contatori e **5.028 ms di durata applicativa**. Lo scarto rispetto alla misura HTTP è di 2.938 ms. L’utente ha confermato l’avvio a freddo. Le ulteriori misure di latenza sono rinviate per procedere con il Test interno Android.
+- **Consumi, quote e costi — NON VERIFICATA.** Restano da verificare il progetto Firebase e l’isolamento dei tester, i piani effettivi, i consumi di base e il margine residuo dei servizi. Cron e Test interno restano da collaudare dopo le verifiche di rispettiva competenza.
+
+Per il dry-run, confermare in Vercel che il Preview usi `PUSH_ENVIRONMENT=test` e `PUSH_SENDING_ENABLED=true`. Eseguire il comando in PowerShell. Inserire localmente il bearer di Preview e conservare solo l’output con stato, contatori e durata HTTP.
+
+```powershell
+$credential = [pscredential]::new('dispatch', (Read-Host 'Bearer del Preview' -AsSecureString))
+try {
+  $token = $credential.GetNetworkCredential().Password.Trim()
+  if ($token -cnotmatch '\A[!-~]+\z') {
+    throw 'Il bearer è vuoto o contiene spazi o caratteri invisibili. Ricopialo da Vercel.'
+  }
+  $headers = @{ Authorization = 'Bearer ' + $token }
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  $report = Invoke-RestMethod -Method Post `
+    -Uri 'https://refezione-kvj8n5aqe-bioniccos-projects.vercel.app/api/notifications/dispatch' `
+    -Headers $headers -ContentType 'application/json' -Body '{"dryRun":true}' -TimeoutSec 35
+  $watch.Stop()
+  $report | ConvertTo-Json -Compress
+  "Durata HTTP: $($watch.ElapsedMilliseconds) ms"
+} finally {
+  Remove-Variable credential, headers, token -ErrorAction SilentlyContinue
+}
+```
+
+## Preparazione del Test interno del 17 dicembre 2026
+
+In Play Console, **Mensa scolastica** (`it.bionicco.refezione`) ha in produzione la versione `1.2.3`, codice `9`. L’elenco completo dei bundle conferma `9` come codice più alto caricato. Per il Test interno è stata scelta la versione `1.2.4`, codice `10`. [Bundle in Play Console](https://play.google.com/console/u/0/developers/5857421522737603102/app/4973528432189648028/bundle-explorer-selector)
+
+L’[AAB locale non firmato](../../.superpowers/sdd/refezione-play-test-10/refezione-push-test-v10-unsigned.aab) è stato generato da `3943834` in una copia isolata, con la sola modifica del numero di versione Android. Angular `production,push-test`, Capacitor sync e Gradle `:app:bundleRelease` sono passati. Il manifest dell’AAB conferma pacchetto, nome e codice versione. Il file JavaScript confezionato coincide per SHA-256 con quello compilato per i topic `test`. SHA-256 dell’AAB `66397289A2E9CAC04B5D2FAE3F9F46A4F57C0A0C1AB8A09A8054EFD287CEBE5A`.
+
+Per il caricamento su Test interno serve la firma con la chiave di upload associata all’app in Play Console. Il client è configurato per `refezione-6b839`. La corrispondenza con il progetto Firebase del backend di collaudo, l’isolamento dei destinatari e la verifica di consumi, quote e costi restano aperti prima del cron di test.
+
+L’[AAB firmato](../../.superpowers/sdd/refezione-play-test-10/refezione-push-test-v10-signed.aab) passa `jarsigner -verify`. I 1.985 file fuori da `META-INF` coincidono con l’AAB non firmato. L’impronta SHA-256 del certificato coincide con quella della **Chiave di caricamento** in Play Console. SHA-256 dell’AAB firmato `2297E56D580B20E8392CA1170B974EB623FB0CDB8FF52C208583B032102D95D0`. Il canale Test interni risulta da configurare. [Firma dell’app](https://play.google.com/console/u/0/developers/5857421522737603102/app/4973528432189648028/keymanagement) · [Test interni](https://play.google.com/console/u/0/developers/5857421522737603102/app/4973528432189648028/tracks/internal-testing?releaseType=defaultReleases)
+
+## Diagnostica live del 17 dicembre 2026 (ore 15:17, Europe/Rome)
+
+- **Nota aggiornata del 17 dicembre 2026:** l’utente conferma che il progetto Firebase client e backend è lo stesso `refezione-6b839` e che i tester autorizzati sono gli unici iscritti ai topic `test` (conferma riportata dall’utente, non nuova misura console). Non riprendere Chrome e lasciare le console nello stato attuale; il bearer sarà inserito dall’utente quando il job sarà pronto. Il job reale non è stato creato né attivato, l’analitica non è stata modificata e quote/consumi/costi live restano **NON VERIFICATA**. La procedura aggiornata per il singolo invio pianificato è in [`push-runbook.md`](push-runbook.md) e supera soltanto il precedente piano di gating basato sul dry-run manuale.
+
+- Revisione finale dei gate: nelle console cron ispezionate non risultava alcun dispatch di test pianificato; le invocazioni manuali o provenienti da altri job non sono verificabili dai dati disponibili. Gli intervalli estesi dei log Vercel richiedono il piano Pro. Dopo i gate, validare Preview `PUSH_ENVIRONMENT=test`, Production disabilitato, sincronizzazione delle preferenze dei tester e dry-run corrente; quindi eseguire un solo test reale manuale autenticato nello slot eleggibile, confermare `sent` e ricezione sul telefono, e solo dopo attivare una singola ricorrenza `:00`/`:30` Europe/Rome per il test. Per il limite Hobby di 1M invocazioni: [piani Vercel](https://vercel.com/docs/plans/hobby).
+
+- Il collaudo push delle **15:00** su entrambe le mense risultava pronto lato app, ma senza consegne. L’interfaccia mostrava `1.2.1`; Play Console mostrava disponibile internamente `1.2.4` (codice `10`). L’AAB firmato e il suo hash sono verificati come documentato sopra, ma ADB non rilevava dispositivi. Nel sorgente archiviato `.superpowers/sdd/refezione-play-test-10/source` la **schermata Impostazioni** renderizzava ancora `src/assets/version.ts` con `1.2.1`, nonostante manifest Android `1.2.4` (codice `10`): resta aperta la verifica dell’artefatto effettivamente installato.
+- Dashboard live cron-job.org: `0` job attivi, disabilitati, completati o falliti; nessuna prossima esecuzione. Dashboard Vercel `refezione-be`: presenti i nomi `PUSH_ENVIRONMENT`, `PUSH_SENDING_ENABLED` e `NOTIFICATIONS_CRON_SECRET` in Preview, con credenziale in **All Environments**; i valori non sono stati ispezionati. I log Vercel degli ultimi 30 minuti sono vuoti; gli intervalli più lunghi sono limitati dal piano Pro.
+- Evidenza Vercel supplementare, team Hobby, periodo 17 novembre–17 dicembre: circa `2K` Function Invocations, `54 s` Fluid Active CPU, `0,17 GB-h` Fluid memory, `10,86 GB/100 GB` Fast Data Transfer, `11,57 MB/10 GB` origin, `58 min` Build CPU e `0` invocazioni Vercel Cron. Con la stima di `1.440` invocazioni per 30 giorni ordinari, il totale stimato baseline + fase è circa `3.440`, con margine circa `996.560` su 1M, soggetto ad arrotondamenti e altro carico. Fonti: [usage](https://vercel.com/bioniccos-projects/~/usage) e [Function pricing](https://vercel.com/docs/functions/usage-and-pricing).
+- Firebase client `refezione-6b839` risultava live su piano Spark. La console non forniva i consumi delle ultime 24 ore: scritture e cancellazioni non risultavano disponibili; le letture non sono state confermate separatamente. La corrispondenza con Vercel/backend e l’isolamento dei destinatari restano non verificati. Il dry-run precedente aveva `sent=0`. **Consumi, quote e costi complessivi: NON VERIFICATA**; il requisito di chiusura resta aperto. La stima operativa continua a essere di 48 esecuzioni/giorno, da confrontare con le stime sopra e con i consumi reali.
+- Dopo la verifica di questi gate, creare un solo job cron di test ed eseguire un solo POST autenticato al dispatch Preview, senza `dryRun`, con calendario `:00`/`:30` in Europe/Rome; confermare `sent` e ricezione su dispositivo. Non sono stati letti segreti, modificati servizi o creati commit. Controllo locale circoscritto: `git diff --check -- docs/operations/2026-12-03-push-release-handoff.md`.
+
+## Follow-up incidente e verifica del 18 dicembre 2026
+
+- L’utente riporta un POST reale pianificato completato: `runId=7dae3ef0-431d-4da7-b9f2-414f98b7c776`, `completed`, `sent=2`, `skipped=2`, errori `0`, `durationMs=6901`. Entrambe le verifiche per mensa risultavano abilitate e l’app era in background. Era visibile solo **asili s2** con menu del 18 dicembre e l’azione indesiderata “Apri il menu”. Il conteggio aggregato include entrambi gli offset giornalieri: non certifica quali messaggi/sottoscrizioni siano stati effettivamente coinvolti né il motivo dell’assenza osservata.
+- Due GET pubblici Preview, per `2026-12-17`, con espansione delle regole settimanali finite, hanno confermato menu il 17 e 18 dicembre in entrambi i calendari e nessun menu il 19. Queste sono letture diagnostiche; non hanno aggiunto chiamate API operative, operazioni Firestore o invocazioni job.
+- Il payload FCM legacy è collassabile secondo la [documentazione ufficiale FCM](https://firebase.google.com/docs/cloud-messaging/customize-messages/collapsible-message-types). Il percorso opzionale data-only ad alta priorità con `PUSH_ANDROID_DATA_ONLY=true` è implementato localmente in entrambi i checkout, con default legacy corretto, una notifica per scuola, testo legacy e tag distinti; non è committato, rilasciato né sottoposto a un test reale.
+- Checklist successiva: dopo l’aggiornamento dell’app, test manuale su due dispositivi includendo entrambe le schede e il testo legacy, ricezione in background, tap corretto da app calda e fredda, comportamento in foreground, stato attuale del job, endpoint Preview e log Vercel dopo eventuale redeploy. Il gate quote/costi resta **NON VERIFICATA**: valgono le precedenti evidenze Vercel Hobby e Firebase Spark, senza dashboard aggiornate; `6901 ms` è durata applicativa remota e non prova il margine del servizio.
+- Nessuna modifica a console o servizi e nessun commit. La stima del carico resta invariata; il controllo documentale è stato limitato a diagnosi e fonti già citate. Verificare con `git diff --check -- docs/operations/2026-12-03-push-release-handoff.md`.
+
+## Promemoria di attivazione push del 22 dicembre 2026
+
+- «Ricordamelo più tardi» conserva la modalità locale e ripropone la finestra al prossimo avvio dell’app. L’azione usa la ripianificazione locale già esistente alla chiusura della finestra. Se questa ripianificazione è aggiuntiva rispetto a un avvio ordinario, la stima è fino a un GET del menu per scuola con avvisi locali abilitati per ogni nuova presentazione, due GET con due scuole. Ogni GET che raggiunge il backend conta come un’invocazione Vercel. La cache a monte riduce le chiamate Calendar, il cui numero dipende anche da paginazione e retry. Il promemoria non avvia iscrizioni o invii FCM, operazioni Firestore o esecuzioni del cron.
+- Suite Angular in ChromeHeadless superata (109/109). Sul dispositivo resta da provare il rinvio seguito da ritorno in primo piano e da riavvio a freddo, oltre ai percorsi «Non ora» e permesso Android negato.
+- **Consumi, quote e costi — NON VERIFICATA.** Consultate le fonti pubbliche del [servizio Calendar](https://developers.google.com/workspace/calendar/api/guides/quotas), delle [funzioni Vercel](https://vercel.com/docs/functions/usage-and-pricing), di [Firestore](https://firebase.google.com/docs/firestore/quotas), di [FCM](https://firebase.google.com/docs/cloud-messaging/throttling-and-quotas) e di [cron-job.org](https://cron-job.org/en/faq/). Piani effettivi, consumi correnti e margine complessivo non rilevati. Il browser non ha esposto l’accesso alle console in questa sessione.

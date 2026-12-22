@@ -111,10 +111,58 @@ describe('push integration', () => {
     expect(local.resume).toHaveBeenCalledTimes(1);
     expect(alert.create).toHaveBeenCalledTimes(1);
     expect(saved.get('pushNotificationState').promptSeen).toBeTrue();
-    expect(saved.get('pushNotificationState').consent).toBeFalse();
     await service.deferPush();
+    expect(saved.get('pushNotificationState').promptSeen).toBeTrue();
+    expect(saved.get('pushNotificationState').consent).toBeFalse();
     expect(push.getTokenKey).not.toHaveBeenCalled();
     expect(service.status$.value.mode).toBe('LOCAL');
+  });
+
+  it('reminds only at the next launch, while defer persists across launches', async () => {
+    const h = make();
+    (h.service as any).isNative = true;
+    await h.service.initialize();
+    expect(h.saved.get('pushNotificationState').promptSeen).toBeTrue();
+    expect(h.alert.create.calls.mostRecent().args[0].buttons.map((button: any) => button.text)).toContain('Ricordamelo pi\u00f9 tardi');
+    await h.alert.create.calls.mostRecent().args[0].buttons.find((button: any) => button.role === 'remind').handler();
+    h.dismiss({ role: 'remind' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(h.local.refresh).toHaveBeenCalled();
+    expect(h.push.requestPermissions).not.toHaveBeenCalled();
+    expect(h.push.getTokenKey).not.toHaveBeenCalled();
+    expect(h.push.subscribe).not.toHaveBeenCalled();
+    await h.service.retry();
+    expect(h.alert.create).toHaveBeenCalledTimes(1);
+    expect(h.saved.get('pushNotificationState')?.consent).not.toBeTrue();
+    expect(h.saved.get('pushNotificationState')?.promptSeen).not.toBeTrue();
+    const second = make();
+    second.storage.get = h.storage.get;
+    second.storage.set = h.storage.set;
+    (second.service as any).isNative = true;
+    await second.service.initialize();
+    expect(second.alert.create).toHaveBeenCalledTimes(1);
+    second.dismiss({ role: 'defer' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const third = make();
+    third.storage.get = h.storage.get;
+    third.storage.set = h.storage.set;
+    (third.service as any).isNative = true;
+    await third.service.initialize();
+    expect(third.alert.create).not.toHaveBeenCalled();
+    expect(h.saved.get('pushNotificationState').consent).toBeFalse();
+  });
+
+  it('settles a reminder when activation from settings cannot reach Firebase', async () => {
+    const h = make();
+    (h.service as any).isNative = true;
+    await h.service.initialize();
+    await h.alert.create.calls.mostRecent().args[0].buttons.find((button: any) => button.role === 'remind').handler();
+    h.dismiss({ role: 'remind' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await h.service.activatePush();
+    expect(h.saved.get('pushNotificationState').promptSeen).toBeTrue();
+    expect(h.saved.get('pushNotificationState').consent).toBeFalse();
+    expect(h.push.requestPermissions).not.toHaveBeenCalled();
   });
 
   it('keeps local alarms when Firebase is unconfigured', async () => {
@@ -126,6 +174,9 @@ describe('push integration', () => {
     expect(local.cancelPending).not.toHaveBeenCalled();
     expect(service.status$.value.mode).toBe('LOCAL');
     expect(service.status$.value.message).toContain('Firebase non configurato');
+    push.isConfigured.and.rejectWith(new Error('technical failure'));
+    await service.activatePush();
+    expect(service.status$.value.message).toBe('Impossibile aggiornare le notifiche. Riprova pi\u00f9 tardi.');
   });
 
   it('continues refreshing local alarms after the user defers', async () => {

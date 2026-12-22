@@ -79,7 +79,7 @@ export class NotificationsService {
     await this.ensurePushListeners();
     await this.offerHalfHourTime();
     if (!isHalfHour((await this.settings.getSettings()).notificationsTimeMinute)) this.consentDialogPending = false;
-    if (this.consentDialogPending) await this.showConsent();
+    if (this.consentDialogPending) await this.showConsent(coordinator);
   }
 
   private async offerHalfHourTime(): Promise<void> {
@@ -192,45 +192,63 @@ export class NotificationsService {
   async activatePush(): Promise<void> {
     await this.initialize();
     if (!this.coordinator) return;
-    if (!isHalfHour((await this.settings.getSettings()).notificationsTimeMinute)) {
-      await this.publish(new Error('Scegli un orario a :00 o :30 nelle impostazioni prima di attivare le push.'));
-      return;
-    }
-    this.status$.next({ mode: 'LOCAL', sync: 'PENDING', message: 'Attivazione in corso' });
     try {
-      if (!await this.push.isConfigured()) throw new Error('Firebase non configurato su questa installazione');
+      if (this.coordinator.state.mode === 'LOCAL' && !this.coordinator.state.promptSeen) await this.coordinator.deferPush();
+      if (!isHalfHour((await this.settings.getSettings()).notificationsTimeMinute)) {
+        await this.publish(undefined, 'Scegli un orario a :00 o :30 nelle impostazioni prima di attivare le push.');
+        return;
+      }
+      this.status$.next({ mode: 'LOCAL', sync: 'PENDING', message: 'Attivazione in corso' });
+      if (!await this.push.isConfigured()) {
+        await this.publish(undefined, 'Firebase non configurato su questa installazione');
+        return;
+      }
       await this.coordinator.activatePush();
       await this.publish(this.coordinator.error);
     } catch (error) { await this.publish(error); }
   }
 
-  private async publish(error?: unknown): Promise<void> {
+  private async publish(error?: unknown, friendlyMessage?: string): Promise<void> {
     const state = this.coordinator?.state || INITIAL_NOTIFICATION_STATE;
     let localDenied = false;
     if (this.isNative && state.mode === 'LOCAL') {
       try { localDenied = await this.local.permissionStatus() === 'denied'; }
       catch (permissionError) { error ||= permissionError; }
     }
-    const message = error instanceof Error ? error.message : localDenied ? 'Le notifiche sono disattivate nelle impostazioni Android.' : undefined;
-    const sync: Sync = message?.includes('denied') || (!error && localDenied) ? 'DENIED' : error ? (state.mode === 'LOCAL' ? 'ERROR' : 'PENDING') : state.mode === 'MIGRATING' ? 'PENDING' : 'READY';
+    const permissionDenied = error instanceof Error && /(?:notification|push) permission (?:denied|is not granted)/i.test(error.message);
+    const message = permissionDenied ? (state.mode === 'LOCAL' ? undefined : 'Le notifiche sono disattivate nelle impostazioni Android.')
+      : friendlyMessage || (error ? 'Impossibile aggiornare le notifiche. Riprova più tardi.' : undefined);
+    const sync: Sync = localDenied || permissionDenied ? 'DENIED' : error || friendlyMessage ? (state.mode === 'LOCAL' ? 'ERROR' : 'PENDING') : state.mode === 'MIGRATING' ? 'PENDING' : 'READY';
     this.status$.next({ mode: state.mode, sync, message });
   }
 
-  private async showConsent(): Promise<void> {
+  private async showConsent(coordinator: NotificationCoordinator): Promise<void> {
     const alert = await this.alerts.create({
       header: 'Notifiche più aggiornate',
-      message: 'Le notifiche possono ora arrivare direttamente dal servizio, usando i menu disponibili al momento dell’invio. Così saranno più aggiornate e non dovrai riaprire l’app per rinnovarle. Se scegli Non ora continuerai a usare le notifiche locali; potrai attivare le push dalle impostazioni.',
+      message: 'Le notifiche possono ora arrivare direttamente dal servizio, usando i menu disponibili al momento dell’invio. Così saranno più aggiornate e non dovrai riaprire l’app per rinnovarle. Con «Non ora» continuerai a usare le notifiche locali e potrai attivare le push dalle impostazioni. Con «Ricordamelo più tardi» riproporremo questa scelta al prossimo avvio.',
       backdropDismiss: true,
       buttons: [
         { text: 'Non ora', role: 'defer' },
+        {
+          text: 'Ricordamelo più tardi',
+          role: 'remind',
+          handler: async () => {
+            try {
+              await presentationRecorded;
+              await coordinator.remindPush();
+              return true;
+            } catch (error) {
+              await this.publish(error);
+              return false;
+            }
+          },
+        },
         { text: 'Attiva le notifiche push', role: 'activate' },
       ],
     });
     const dismissed = alert.onDidDismiss();
-    await alert.present();
-    // Recording presentation as a deferred choice also covers backdrop and
-    // Android back dismissal. Only the explicit activate button can consent.
-    await this.coordinator!.deferPush();
+    const presentationRecorded = alert.present().then(() => coordinator.deferPush());
+    await presentationRecorded;
     void dismissed.then(async ({ role }) => {
       this.consentDialogPending = false;
       await this.reconcile();

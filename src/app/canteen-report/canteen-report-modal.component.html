@@ -1,0 +1,36 @@
+<ion-header>
+  <ion-toolbar>
+    <ion-title id="canteen-report-title">Fai una segnalazione</ion-title>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="ion-padding">
+  @if (food) {
+    <p><strong>Piatto selezionato</strong> {{ food }}</p>
+  }
+  <form (ngSubmit)="submit()">
+    <ion-list>
+      <ion-item>
+        <ion-input label="Titolo" labelPlacement="stacked" name="title"
+          [(ngModel)]="title" [maxlength]="160" [readonly]="sending" required></ion-input>
+      </ion-item>
+      <ion-item>
+        <ion-textarea label="Messaggio" labelPlacement="stacked" name="message"
+          [(ngModel)]="message" [rows]="5" [maxlength]="4000" [readonly]="sending" required></ion-textarea>
+      </ion-item>
+      <ion-item>
+        <ion-input label="Firma o email (facoltativa)" labelPlacement="stacked" name="signature"
+          [(ngModel)]="signature" [maxlength]="160" [readonly]="sending"></ion-input>
+      </ion-item>
+    </ion-list>
+
+    @if (error) {
+      <p role="alert">{{ error }}</p>
+    }
+    @if (sending) {
+      <p role="status">Invio in corso…</p>
+    }
+    <ion-button type="submit" expand="block" [disabled]="sending || !valid">Invia</ion-button>
+    <ion-button type="button" expand="block" fill="clear" [disabled]="sending" (click)="cancel()">Annulla</ion-button>
+  </form>
+</ion-content>

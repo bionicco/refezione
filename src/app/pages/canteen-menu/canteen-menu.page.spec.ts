@@ -19,7 +19,7 @@ describe('CanteenMenuPage deep link', () => {
       getEvents: jasmine.createSpy('getEvents').and.callFake(() => of(groups)),
     };
     const settings = { getCanteen: jasmine.createSpy('getCanteen') };
-    const page = new CanteenMenuPage(events as any, { setLocale: () => undefined } as any, { queryParams: query } as any, host as any, settings as any);
+    const page = new CanteenMenuPage(events as any, { setLocale: () => undefined } as any, { queryParams: query } as any, host as any, settings as any, {} as any);
     return { page, query, events, host, scroll, settings };
   };
 

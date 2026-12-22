@@ -47,7 +47,9 @@
                 <ion-card-subtitle class="menu-card-subtitle">{{event.canteen.name}}</ion-card-subtitle>
               </ion-card-header>
               <ion-card-content>
-                <ion-item *ngFor="let food of event.foods">
+                <ion-item *ngFor="let food of event.foods" [button]="true" [detail]="false"
+                  [attr.aria-label]="'Fai una segnalazione per ' + food"
+                  (click)="canteenReports.show(event.canteen.canteen, eventGroup.date, food)">
                   {{food}}
                 </ion-item>
               </ion-card-content>
@@ -56,7 +58,9 @@
 
           <ng-container *ngIf="eventGroup.events.length === 1">
             <ng-container *ngIf="eventGroup.events[0] as event">
-              <ion-item *ngFor="let food of event.foods">
+              <ion-item *ngFor="let food of event.foods" [button]="true" [detail]="false"
+                [attr.aria-label]="'Fai una segnalazione per ' + food"
+                (click)="canteenReports.show(event.canteen.canteen, eventGroup.date, food)">
                 {{food}}
               </ion-item>
             </ng-container>

@@ -10,6 +10,7 @@ import { it } from 'date-fns/locale';
 import { DateFnsConfigurationService } from 'ngx-date-fns';
 import { LocalCanteen } from '../models/canteen';
 import { SettingsService } from '../services/settings.service';
+import { CanteenReportService } from '../canteen-report/canteen-report.service';
 
 @Component({
   selector: 'app-tab1',
@@ -44,7 +45,8 @@ export class Tab1Page implements OnInit {
   constructor(
     private eventsService: EventsService,
     public config: DateFnsConfigurationService,
-    public settingsService: SettingsService
+    public settingsService: SettingsService,
+    public canteenReports: CanteenReportService
   ) {
 
     this.config.setLocale(it);

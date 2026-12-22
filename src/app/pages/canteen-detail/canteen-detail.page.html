@@ -78,6 +78,11 @@
   </ion-label>
 
 
+  <ion-button *ngIf="canteen && canteen.canteen as officialCanteen" class="margin-top-20" expand="block"
+    (click)="canteenReports.show(officialCanteen)">
+    Fai una segnalazione
+  </ion-button>
+
   <ion-button class="margin-top-20" expand="block" color="danger" id="present-alert">
     <ion-icon slot="start" name="trash-outline"></ion-icon>
     Elimina

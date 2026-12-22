@@ -15,6 +15,7 @@ import { it } from 'date-fns/locale';
 import { ActivatedRoute } from '@angular/router';
 import { lastValueFrom } from 'rxjs';
 import { Browser } from '@capacitor/browser';
+import { CanteenReportService } from 'src/app/canteen-report/canteen-report.service';
 
 
 @Component({
@@ -62,7 +63,8 @@ export class CanteenMenuPage implements OnInit {
     public config: DateFnsConfigurationService,
     public activatedRoute: ActivatedRoute,
     private host: ElementRef<HTMLElement>,
-    private settingsService: SettingsService
+    private settingsService: SettingsService,
+    public canteenReports: CanteenReportService
   ) {
 
     this.config.setLocale(it);

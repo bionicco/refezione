@@ -85,6 +85,14 @@
               "sourceMap": true,
               "namedChunks": true
             },
+            "reports-local": {
+              "fileReplacements": [
+                {
+                  "replace": "src/app/canteen-report/reports-url.ts",
+                  "with": "src/app/canteen-report/reports-url.local.ts"
+                }
+              ]
+            },
             "ci": {
               "progress": false
             }
@@ -99,6 +107,10 @@
             },
             "development": {
               "buildTarget": "app:build:development"
+            },
+            "reports-local": {
+              "buildTarget": "app:build:development,reports-local",
+              "proxyConfig": "proxy.conf.reports-local.json"
             },
             "ci": {
               "progress": false

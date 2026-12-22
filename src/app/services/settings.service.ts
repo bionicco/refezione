@@ -10,6 +10,7 @@ import { CalendarEventRaw } from '../models/event';
 const CANTINE_STORAGE_KEY = 'myCanteens';
 const SETTINGS_STORAGE_KEY = 'settings';
 const SETTINGS_CACHE_KEY = 'cached';
+const REPORTS_DISCOVERY_KEY = 'canteen-reports-discovery-seen';
 const DEFAULT_TOAST_DURATION = 3000;
 
 @Injectable({
@@ -56,6 +57,16 @@ export class SettingsService {
     await this.ready;
     const canteens = await this.storage.get(CANTINE_STORAGE_KEY);
     return canteens || [];
+  }
+
+  async hasSeenReportsDiscovery(): Promise<boolean> {
+    await this.ready;
+    return !!(await this.storage.get(REPORTS_DISCOVERY_KEY));
+  }
+
+  async markReportsDiscoverySeen(): Promise<void> {
+    await this.ready;
+    await this.storage.set(REPORTS_DISCOVERY_KEY, true);
   }
 
   async addCanteen(canteen: LocalCanteen): Promise<boolean> {

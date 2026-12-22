@@ -3,6 +3,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { LocalCanteen } from 'src/app/models/canteen';
 import { SettingsService } from 'src/app/services/settings.service';
 import { Browser } from '@capacitor/browser';
+import { CanteenReportService } from 'src/app/canteen-report/canteen-report.service';
 
 @Component({
   selector: 'app-canteen-detail',
@@ -33,7 +34,8 @@ export class CanteenDetailPage implements OnInit {
   constructor(
     private activatedRoute: ActivatedRoute,
     private settingsService: SettingsService,
-    private router: Router
+    private router: Router,
+    public canteenReports: CanteenReportService
   ) { }
 
   ngOnInit() {
